@@ -1,0 +1,1493 @@
+# Med Scale – ship medicine inventory (Android, offline). The whole project lives in this one file.
+# Edit it on GitHub -> Commit -> new APK appears in Releases in 3-5 min,
+# phones see the yellow "New version available" bar and install it with one tap.
+#
+# PROTECTION
+# - The signing key is NOT in this file. It is kept in GitHub:
+#   Settings -> Secrets and variables -> Actions -> KEYSTORE_B64 and KEYSTORE_PASSWORD.
+# - The build stops if the APK is signed with any other key than EXPECTED_CERT
+#   (otherwise phones would refuse the update).
+# - A SHA-256 checksum is published next to the APK; the app checks it, the package name,
+#   the version and the signature before Android's installer opens.
+# - GitHub actions are pinned to exact versions, the key file is deleted right after the build.
+name: Build Med Scale APK
+
+on:
+  push:
+    paths: ['.github/workflows/build.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-apk
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      APK: MedScale.apk
+      KEY_ALIAS: medscale
+      # SHA-256 of the signing certificate (public, not secret). Change only together with the key.
+      EXPECTED_CERT: 8d48622988d34f7019d0cf410dd2ab03ac8cda449b98c6fdfc749f67ed17b7f9
+    steps:
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Write project files
+        run: |
+          mkdir -p app app/src/main app/src/main/assets app/src/main/java/com/ship/medscale app/src/main/res/drawable
+          cat > build.gradle <<'EOF_BUILD_GRADLE'
+          plugins { id 'com.android.application' version '8.7.3' apply false }
+          EOF_BUILD_GRADLE
+          cat > gradle.properties <<'EOF_GRADLE_PROPERTIES'
+          org.gradle.jvmargs=-Xmx2g
+          android.useAndroidX=false
+          EOF_GRADLE_PROPERTIES
+          cat > settings.gradle <<'EOF_SETTINGS_GRADLE'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories { google(); mavenCentral() }
+          }
+          rootProject.name = "MedScale"
+          include ':app'
+          EOF_SETTINGS_GRADLE
+          cat > app/build.gradle <<'EOF_APP_BUILD_GRADLE'
+          plugins { id 'com.android.application' }
+          android {
+              namespace 'com.ship.medscale'
+              compileSdk 34
+              defaultConfig {
+                  applicationId 'com.ship.medscale'
+                  minSdk 29
+                  targetSdk 34
+                  // Version = GitHub build number: every Commit gives a bigger number, the app compares it with Releases
+                  versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1') as Integer)
+                  versionName '0.1.' + (System.getenv('GITHUB_RUN_NUMBER') ?: '0')
+                  resValue 'string', 'gh_repo', (System.getenv('GITHUB_REPOSITORY') ?: '')
+              }
+              // Signing key comes from GitHub Secrets (never stored in this file)
+              signingConfigs {
+                  release {
+                      storeFile file('release.keystore')
+                      storePassword System.getenv('KEYSTORE_PASSWORD')
+                      keyAlias System.getenv('KEY_ALIAS')
+                      keyPassword System.getenv('KEYSTORE_PASSWORD')
+                  }
+              }
+              buildTypes {
+                  // Release build: not debuggable, so app data cannot be read over USB
+                  release {
+                      signingConfig signingConfigs.release
+                      minifyEnabled false
+                  }
+              }
+              lint {
+                  checkReleaseBuilds false
+                  abortOnError false
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+          EOF_APP_BUILD_GRADLE
+          cat > app/src/main/AndroidManifest.xml <<'EOF_MANIFEST'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+              <application
+                  android:label="Med Scale"
+                  android:icon="@drawable/ic_launcher"
+                  android:roundIcon="@drawable/ic_launcher"
+                  android:allowBackup="false"
+                  android:usesCleartextTraffic="false"
+                  android:theme="@android:style/Theme.Material.Light.NoActionBar">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:launchMode="singleTop"
+                      android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize"
+                      android:windowSoftInputMode="adjustResize">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+                  <provider
+                      android:name=".ApkProvider"
+                      android:authorities="${applicationId}.apkprovider"
+                      android:exported="false"
+                      android:grantUriPermissions="true" />
+              </application>
+          </manifest>
+          EOF_MANIFEST
+          cat > app/src/main/assets/index.html <<'EOF_INDEX_HTML'
+          <!DOCTYPE html>
+          <html lang="en">
+          <head>
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+          <title>Med Scale</title>
+          <style>
+          :root{--ink:#14202e;--blue:#2f6fb5;--bg:#eef1f5;--line:#d9dee6;--muted:#6b7684;--red:#c0392b;--redbg:#fde3e0;--amb:#b7791f;--ambbg:#fff1d6;--grn:#2e7d4f;--grnbg:#ddf3e4}
+          *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+          html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.35 system-ui,-apple-system,Roboto,sans-serif}
+          header{position:sticky;top:0;z-index:5;background:var(--ink);color:#fff;padding:10px 12px 10px}
+          header h1{margin:0;font-size:18px;display:flex;align-items:center;gap:8px}
+          header h1 small{font-weight:400;opacity:.7;font-size:13px}
+          #prog{margin-top:8px;font-size:13px;display:flex;align-items:center;gap:8px}
+          #prog .bar{flex:1;height:6px;background:#33465c;border-radius:3px;overflow:hidden}
+          #prog .bar i{display:block;height:100%;background:#5cc48a}
+          #qwrap{position:relative;margin-top:8px}
+          #q{width:100%;font-size:18px;padding:11px 40px 11px 12px;border-radius:10px;border:0;outline:none}
+          #qx{position:absolute;right:4px;top:4px;bottom:4px;width:36px;border:0;background:none;font-size:20px;color:#888}
+          #locs,#flt{display:flex;gap:6px;overflow-x:auto;padding:8px 12px 0;scrollbar-width:none}
+          #locs::-webkit-scrollbar,#flt::-webkit-scrollbar{display:none}
+          .chip{flex:none;border:1px solid var(--line);background:#fff;border-radius:16px;padding:6px 11px;font-size:14px;color:var(--ink);white-space:nowrap}
+          .chip.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+          .chip.loc.on{background:var(--blue);border-color:var(--blue)}
+          .chip b{font-weight:700}
+          #locs .lbl{flex:none;font-size:13px;color:var(--muted);align-self:center}
+          #upd{display:none;margin:10px 12px 0;background:#fff4d6;border:1px solid #f0c75e;border-radius:12px;padding:10px 12px;align-items:center;gap:10px;font-size:15px}
+          #upd.show{display:flex}#upd span{flex:1}
+          #upd button{background:var(--blue);color:#fff;border:0;border-radius:8px;padding:9px 14px;font-weight:600}
+          main{padding:8px 12px 90px}
+          .item{background:#fff;border-radius:12px;margin:8px 0;overflow:hidden;border:1px solid var(--line)}
+          .ih{display:flex;gap:10px;padding:9px 11px;align-items:flex-start;background:#f6f8fb;border-bottom:1px solid var(--line)}
+          .code{font-weight:800;font-size:15px;white-space:nowrap;letter-spacing:.01em}
+          .ih .d{flex:1;font-size:13.5px;color:#334}
+          .ih .cnt{font-size:13px;white-space:nowrap;text-align:right;font-weight:600}
+          .cnt.short{color:var(--red)}
+          .cnt .sub{display:block;font-weight:400;color:var(--muted);font-size:11.5px}
+          .b{display:flex;align-items:center;gap:10px;padding:10px 11px;border-top:1px solid #eef0f3}
+          .b:first-of-type{border-top:0}
+          .b .chk{width:26px;height:26px;border-radius:50%;border:2px solid #c5ccd6;flex:none;display:flex;align-items:center;justify-content:center;font-size:15px;color:#fff}
+          .b.ok .chk{background:var(--grn);border-color:var(--grn)}
+          .b .nm{flex:1;min-width:0;font-size:14px}
+          .b .nm .meta{font-size:12px;color:var(--muted)}
+          .exp{font-weight:700;font-size:14px;padding:3px 7px;border-radius:7px;white-space:nowrap}
+          .exp.x{background:var(--redbg);color:var(--red)}.exp.w{background:var(--ambbg);color:var(--amb)}.exp.g{background:var(--grnbg);color:var(--grn)}.exp.n{background:#eef0f3;color:var(--muted)}
+          .q{font-weight:800;min-width:38px;text-align:right;font-size:16px}
+          .tagm{font-size:10.5px;background:#dcecff;color:var(--blue);border-radius:5px;padding:1px 5px;margin-left:4px;font-weight:700}
+          .addb{display:block;width:100%;border:0;border-top:1px dashed var(--line);background:#fff;color:var(--blue);padding:9px;font-size:14px;text-align:left}
+          .empty{text-align:center;color:var(--muted);padding:30px 10px}
+          .more{display:block;margin:10px auto;border:1px solid var(--line);background:#fff;border-radius:10px;padding:10px 16px;font-size:15px}
+          nav{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);display:flex;z-index:6;padding-bottom:env(safe-area-inset-bottom)}
+          nav button{flex:1;border:0;background:none;padding:10px 4px 12px;font-size:13px;color:var(--muted)}
+          nav button.on{color:var(--ink);font-weight:700}
+          nav button span{display:block;font-size:20px}
+          .card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px;margin:10px 0}
+          .card h3{margin:0 0 8px;font-size:16px}
+          .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+          .stat{background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px;text-align:center}
+          .stat b{display:block;font-size:24px}.stat span{font-size:12px;color:var(--muted)}
+          .stat.r b{color:var(--red)}.stat.a b{color:var(--amb)}.stat.g b{color:var(--grn)}
+          .btn{display:block;width:100%;border:1px solid var(--line);background:#fff;border-radius:10px;padding:12px;font-size:15px;margin:8px 0;text-align:left;color:var(--ink)}
+          .btn.pri{background:var(--blue);color:#fff;border-color:var(--blue);text-align:center;font-weight:600}
+          .btn.ok{background:var(--grn);color:#fff;border-color:var(--grn);text-align:center;font-weight:700;font-size:17px}
+          .btn.del{color:var(--red);text-align:center}
+          .btn small{display:block;color:var(--muted);font-size:12.5px}
+          .row{display:flex;gap:8px}.row>*{flex:1}
+          #ov{position:fixed;inset:0;background:rgba(10,20,30,.45);z-index:20;display:none;align-items:flex-end;justify-content:center}
+          #ov.show{display:flex}
+          #modal{background:#fff;width:100%;max-width:560px;max-height:92vh;overflow:auto;border-radius:16px 16px 0 0;padding:14px 14px calc(16px + env(safe-area-inset-bottom))}
+          #modal h2{margin:0 0 4px;font-size:18px}
+          .big{font-size:34px;font-weight:900;letter-spacing:.02em;text-align:center;border:2px dashed #b9c3cf;border-radius:12px;padding:8px;margin:8px 0}
+          .big small{display:block;font-size:15px;font-weight:600;color:var(--muted);letter-spacing:0}
+          label.f{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
+          input.t,select.t,textarea.t{width:100%;font-size:18px;padding:10px;border:1px solid #c5ccd6;border-radius:9px;background:#fff;color:var(--ink)}
+          .hint{font-size:13px;margin-top:4px;min-height:17px}
+          .hint.bad{color:var(--red)}.hint.good{color:var(--grn)}
+          .stepper{display:flex;gap:6px}.stepper input{text-align:center;font-weight:800}
+          .stepper button{width:54px;font-size:22px;border:1px solid #c5ccd6;background:#f4f6f9;border-radius:9px}
+          .chips{display:flex;flex-wrap:wrap;gap:6px}
+          .log{font-size:13px;border-top:1px solid #eef0f3;padding:6px 0}
+          .log:first-child{border-top:0}
+          .muted{color:var(--muted);font-size:13px}
+          #toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 18px;border-radius:20px;font-size:15px;z-index:30;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw;text-align:center}
+          #toast.show{opacity:1}
+          table.sl{width:100%;border-collapse:collapse;font-size:13px}
+          table.sl td{border-top:1px solid #eef0f3;padding:5px 3px;vertical-align:top}
+          table.sl td.n{text-align:right;font-weight:700;white-space:nowrap}
+          </style>
+          </head>
+          <body>
+          <header>
+            <h1>💊 Med Scale <small id="ship"></small></h1>
+            <div id="prog"></div>
+            <div id="qwrap"><input id="q" type="search" placeholder="IMGS number or drug name…" autocomplete="off" autocapitalize="off" spellcheck="false"><button id="qx" aria-label="Clear">×</button></div>
+          </header>
+          <div id="upd"><span id="updt"></span><button id="updb" onclick="doUpdate()">Install</button></div>
+          <div id="locs"></div>
+          <div id="flt"></div>
+          <main id="main"></main>
+          <nav><button id="n0" class="on" onclick="go(0)"><span>📋</span>Inventory</button><button id="n1" onclick="go(1)"><span>📊</span>Reports</button></nav>
+          <div id="ov" onclick="if(event.target===this)closeModal()"><div id="modal"></div></div>
+          <div id="toast"></div>
+          <input id="filein" type="file" accept=".xlsx,.json" style="display:none">
+          <script>
+          'use strict';
+          const SEED = {"date":"2026-11-30","items":[{"c":"IMGS01","d":"Acetylsalicylic Acid Tablets (Aspirin), 300mg Tablets","g":"Analgesic-Anti-inflammatory medicines - Cardiovascular/Antiplatelet","r":200},{"c":"IMGS02","d":"Aciclovir Tablets, 400mg Tablets","g":"Anti-Infection/Antiviral/Herpes Zoster - Herpes labialis -Herpes genitalis","r":70},{"c":"IMGS03","d":"Adrenaline (Epinephrine) Injection, 1:1000 1ml Injection","g":"CPR, Airway & Anaphylaxis – Cardiovascular","r":10},{"c":"IMGS04/IMO02","d":"Amethocaine (Tetracaine Hydrochloride) Eye Anesthetic Drops, 0.5% Eye Drops, 1ml single use vial (OR 10ML Multidose)","g":"Local Anesthetic","r":5},{"c":"IMGS05","d":"Co-Amoxiclav (Amoxicillin + Clavulanate) Tablets, 1000mg (875mg/125mg) Tablets or 625mg (500mg/125mg) Tablets","g":"Anti-Infective/Antibiotics/ General use - Respiratory tract - UTIs - Skin","r":80},{"c":"IMGS06","d":"Malarone Tablets [Anti-Malaria], 1 Bottle of Tablets","g":"Anti-Malaria","r":0},{"c":"IMGS07","d":"Artemether Ampoules, 80mg/ml Ampoules","g":"Anti-Infection/Antimalarial ","r":12},{"c":"IMGS08","d":"Artemether + Lumefantrine Tablets (Coartem/Riamet TM), Artemether 20mg  +  Lumefantrine 120mg Tablets","g":"Anti-Infection/Antimalarial ","r":48},{"c":"IMGS09/IMO04","d":"Atropine Sulphate Injection, 1.2mg/ml Ampoules","g":"Antidote - Cardiovascular/Emergency - CPR","r":15},{"c":"IMGS10","d":"Azithromycin Tablets, 500mg Tablets","g":"Antibiotics","r":10},{"c":"IMGS11","d":"Ceftriaxone Ampoules, 1g Powder Ampoule for Injection","g":"Anti-Infective/Antibiotics/ General use - Respiratory - UTIs - Skin","r":60},{"c":"IMGS12","d":"Cetirizine Tablets, 10mg Tablets","g":"Anti Allergic-Anaphylactic","r":30},{"c":"IMGS13/IMO10","d":"Charcoal Activated Powder, 50g Activated Charcoal Powder","g":"Antidotes-Gastro Intestinal System","r":3},{"c":"IMGS14","d":"Ciprofloxacin Tablets, 250mg Tablets","g":"Anti-Infection/Antibiotic/UTIs- gastrointestinal - respiratory ","r":40},{"c":"IMGS15","d":"Clove Oil, 10ml Bottle","g":"Anesthetic -Analgetic/Dental - oral ","r":4},{"c":"IMGS16","d":"Dexamethasone Ampoules, Dexamethasone 4mg/ml 5ml Ampoule","g":"Allergy And Anaphylaxis","r":12},{"c":"IMGS17","d":"Diazepam Tablets (STORE IN SAFE), 5mg Tablets","g":"Anxiolytic- Spasms- Insomnia/ Nervous System","r":50},{"c":"IMGS18","d":"Docusate with Senna Tablets, 50mg/8mg Tablets","g":"Laxative/Gastro Intestinal System","r":30},{"c":"IMGS19","d":"Doxycycline Tablets, 100mg Tablets","g":"Anti-Infective-Anti-Malaria/Antibiotics/ General use - Respiratory - UTIs - Skin","r":40},{"c":"IMGS20","d":"Ethanol 70% Hand Cleanser Gel, 250ml Bottle","g":"Disinfection, Disinsectisation And Prophylaxis","r":8},{"c":"IMGS21","d":"Ethanol 70% Instrument and Surface Disinfectant, Ethanol or Isopropanyl 70%,  500ml","g":"Disinfection, Disinsectisation And Prophylaxis","r":4},{"c":"IMGS22/IMO14","d":"Fluorescein 1% Eye Test Strips, Eye strips -or- 1ml single use vials","g":"Medicines For Eye Examination","r":20},{"c":"IMGS23/IMO15","d":"Frusemide/Furosemide Injection, 10mg/ml - 2ml Ampoule","g":"Diuretic-Antihypertensive/ Cardiovascular","r":10},{"c":"IMGS24","d":"Glucagon Ampoule (STORE IN FRIDGE), 1mg Ampoule (ready-to-use)","g":"Compounds Promoting Rehydration, Caloric Intake, Plasma Expansion, Electrolyte disorders","r":1},{"c":"IMGS25","d":"Haloperidol Ampoule, 5mg/ml Ampoules (STORE IN SAFE)","g":"Sedatives","r":20},{"c":"IMGS26","d":"Hydrocortisone 1% Cream, 20-30g Tube","g":"Medicines For External Use- anti inflammatory","r":8},{"c":"IMGS27","d":"Ibuprofen Tablets, 400mg Tablets","g":"Analgesic-Anti-inflammatory medicines","r":400},{"c":"IMGS28","d":"Insect Repellent (DiethylTolumide) 25-30% DEET, 50ml vial","g":"insect repellants spray","r":0},{"c":"IMGS29","d":"Isosorbide Dinitrate Tablets, 5mg Tablets","g":"Cardiovascular/Antiaginal ","r":40},{"c":"IMGS30","d":"Lignocaine (Lidocaine) 1% Ampoules, without Adrenaline, 5ml Ampoule","g":"Local Anesthetic","r":20},{"c":"IMGS31","d":"Loperamide Anti-Diarrhoeal Tablets, 2mg Capsule","g":"Gastro Intestinal System- anti diarrheals","r":120},{"c":"IMGS32","d":"Mebendazole Tablets, 100mg Tablets","g":"Anti-Infection","r":6},{"c":"IMGS33","d":"Metoprolol Tablets, 100mg Tablets","g":"Cardiovascular- HR and BP reducer","r":60},{"c":"IMGS34","d":"Metronidazole Tablets, 400mg or 500mg Tablets","g":"Antibiotics","r":30},{"c":"IMGS35","d":"Miconazole 2% Cream, 30g Tube","g":"Anti-Infection/Antifungal-external use","r":8},{"c":"IMGS35A","d":"Miconazole 2% Vaginal Cream (if women on board) 30g Tube","g":"Anti-Infection/Antifungal-intravaginal","r":0},{"c":"IMGS36","d":"Midazolam Ampoule 1ml=5mg, 5mg/ml - 2ml [10mg/2ml] Ampoules (STORE IN SAFE)","g":"Nervous System/Narcotics","r":10},{"c":"IMGS37","d":"Misoprostol Tablets, 200mcg","g":"Miscellaneous -Gastro Intestinal System/Antacid - Gynecological/Antihemorrhage - Induction of labor ","r":3},{"c":"IMGS38/IMO18","d":"Morphine Injectable Ampoule, Morphine 10mg/1ml - 1ml Ampoule or Tramadol 100mg/2ml Ampoule (STORE IN SAFE)","g":"Analgesics Anti-Spasmodics","r":40},{"c":"IMGS39","d":"Morphine Oral Liquid, Morphine (oral) liquid 1mg/ml 100ml bottle (STORE IN SAFE)","g":"Analgesics Anti-Spasmodics","r":2},{"c":"IMGS40/IMO19","d":"Naloxone Hydrochloride Injection, 0.4mg/ml 1ml Ampoules","g":"Antidotes","r":10},{"c":"IMGS41","d":"Omeprazole Tablets, 20mg Tablets","g":"Gastro Intestinal System anti ulcer","r":30},{"c":"IMGS42","d":"Ondansetron Tablets, 4mg Tablets","g":"Anti nausea","r":40},{"c":"IMGS43/IMO20","d":"Oral Rehydration Salts (Sodium Chloride & Glucose), Sachets of powder","g":"Compounds Promoting Rehydration, Caloric Intake And Plasma Expansion","r":60},{"c":"IMGS44","d":"Oxymetazoline 0.5% (or equivalent) Nasal Decongestant Drops or Spray, Oxymetazoline 0.5% Drops or Spray","g":"Respiratory System/Decongestive- local application nostrils","r":8},{"c":"IMGS45/IMO21","d":"Paracetamol (Acetaminophen) Tablets, 500mg Tablets","g":"Analgesic-Anti-inflammatory medicines","r":400},{"c":"IMGS46","d":"Permethrin 1% Lotion, 250ml Bottle","g":"Anti-Infection/Antiparasitic/Ectoparasites - Scabies ","r":8},{"c":"IMGS47","d":"Permethrin 5% Skin Lotion, 250g Lotion","g":"Anti-Infection/Antiparasitic/Ectoparasites - Scabies ","r":10},{"c":"IMGS48","d":"Povidone Iodine 10% Ointment, 25-50g Ointment","g":"Antiseptic-wound care/ External use","r":4},{"c":"IMGS49","d":"Povidone Iodine 10% Solution, 30-120ml solution","g":"Antiseptic-wound care/ External use","r":4},{"c":"IMGS50","d":"Prednisolone (Prednisone) Tablets, 25mg Tablets or 5mg tablets","g":"Anti Allergic-Anaphylactic-Antinflammatory/ Gastro Intestinal System","r":30},{"c":"IMGS51","d":"Petroleum Jelly (Vaseline)","g":"Medicines For External Use","r":0},{"c":"IMGS52/IMO24","d":"Salbutamol (Albuterol) Inhaler","g":"Bronchodilator/ Respiratory System","r":5},{"c":"IMGS52A/IMO06","d":"Volumatic Spacer for Salbutamol Inhaler (Spacehaler)","g":"General Medical Equipment/ Respiratory System","r":1},{"c":"IMGS53/IMO25","d":"Sodium Chloride 0.9% Infusion (for IV fluid), 1L bottle","g":"Compounds Promoting Rehydration, Caloric Intake And Plasma Expansion","r":5},{"c":"IMGS54","d":"Sodium Chloride 0.9% Infusion (for Injection), 10ml vial","g":"Compounds Promoting Rehydration, Caloric Intake And Plasma Expansion","r":0},{"c":"IMGS55/IMO03","d":"Tetracycline 1% Eye Ointment, 5g Tube","g":"Antibiotic/ Eye","r":8},{"c":"IMGS56","d":"Tetanus Immunoglobulin Ampoule (keep at 2-8 degrees celcius) (STORE IN FRIDGE)","g":"Tetanus immunoglobin/ Wound treatment","r":0},{"c":"IMGS57","d":"Tetanus Toxoid Vaccination Ampoule (keep at 2-8 degrees celcius) (STORE IN FRIDGE)","g":"Tetanus vaccination/ Wound treatment","r":0},{"c":"IMGS58","d":"Tramadol Tablets, 50mg Tablets (STORE IN SAFE)","g":"Analgesic-Anti-inflammatory medicines","r":0},{"c":"IMGS59/IMO22","d":"Vitamin K (Phytomenadione) Ampoule, 10mg/ml 1ml Ampoule","g":"Αntihemorrhagic-Antidotes","r":10},{"c":"IMGS60/IMO09a","d":"Water For Injection (STERILE), 5ml vials","g":"Equipment For Injection, Perfusion, Puncture And Catheterization","r":60},{"c":"IMGS61","d":"Zidovudine + Lamivudine Tablets, Zidovudine 300mg +  Lamivudine 150mg Tablets","g":"Antiretrovitus/ Anti-Infection","r":56},{"c":"IMGS62","d":"Zinc Oxide 20% Paste or Ointment, 50-100g Tube","g":"Protective cream for wounds (cuts/burns)/ External use","r":6},{"c":"IMGS62M","d":"Chloroquine Phosphate Tablets 250mg","g":"Anti-infection/Antimalaria","r":0},{"c":"IMGS63","d":"Mefloquine Tablets 250mg","g":"Anti malarial ","r":0},{"c":"IMGS64","d":"Proguanil Hydrochloride Tablets 100mg","g":"Anti-Malaria","r":0},{"c":"IMGS65","d":"Quinine Sulphate Tablets 300mg","g":"Anti-Malaria","r":0},{"c":"IMGS68","d":"Malarial Test Kit - Optimal ™","g":"Examination And Monitoring Equipment","r":0},{"c":"IMGS69","d":"Marine Guidance Notice MGN257[M]","g":"Form And Books","r":0},{"c":"IMGS79","d":"Insect Repellent - 50% DEET [DiethylTolumide] x 50ml","g":"insect repellants spray","r":0},{"c":"IMGS1.1","d":"Oxygen Therapy/ Resuscitator Set Containing:","g":"Resuscitation Equipment","r":0},{"c":"IMGS1.1A","d":"Oxygen Reservoir/Cylinder (Portable), 2l/200bar","g":"Resuscitation Equipment","r":0},{"c":"IMGS1.1B","d":"Spare Oxygen Reservoir/Cylinder (Portable), 2l/200bar","g":"Resuscitation Equipment","r":0},{"c":"IMGS1.1C","d":"Flowmeter/Regulator, 4l/minute minimum","g":"General Medical Equipment","r":0},{"c":"IMGS1.1C1","d":"Oxygen Tubing, 7ft, no crush","g":"Resuscitation Equipment","r":0},{"c":"IMGS1.1D1/IMO30","d":"Disposable Oxygen Face Masks, Medium Concentration","g":"Resuscitation Equipment","r":0},{"c":"IMGS1.1D2","d":"Disposable Oxygen Face Masks, Non-Rebreathing","g":"Resuscitation Equipment","r":0},{"c":"IMGS1.2A/IMO26B","d":"Guedel (Oropharyngeal) Airway, Size 3/Medium","g":"Resuscitation Equipment","r":2},{"c":"IMGS1.2B/IMO26C","d":"Guedel (Oropharyngeal) Airway, Size 4/Large","g":"Resuscitation Equipment","r":2},{"c":"IMGS1.3A","d":"Mechanical Aspirator, Manual/hand operated (Res-Q-Vac TM, V-Vac TM, etc.)","g":"Resuscitation Equipment","r":1},{"c":"IMGS1.3B","d":"Suction Catheters for Aspirator (Spare)","g":"Resuscitation Equipment","r":2},{"c":"IMGS1.4/IMO31","d":"Bag, Valve, Mask Resuscitator (BVM), Including face masks, small, medium and large","g":"Resuscitation Equipment","r":2},{"c":"IMGS1.5","d":"Pocket Resuscitation Face Mask, (Laerdal Type/cuffed, Brook Airway, Lifeway, etc.)","g":"Resuscitation Equipment","r":1},{"c":"IMGS2.1","d":"Plaster Strips/Adhesive Dressings [STERILE], Assorted sizes","g":"Dressing And Suturing Equipment","r":200},{"c":"IMGS2.2A","d":"Sterile Gauze Pads/Compress [STERILE], 5cm x 5cm","g":"Dressing And Suturing Equipment","r":100},{"c":"IMGS2.2B","d":"Sterile Gauze Pads/Compress [STERILE], 10cm x 10cm","g":"Dressing And Suturing Equipment","r":100},{"c":"IMGS2.3","d":"Gauze Absorbant Roll, 1m","g":"Dressing And Suturing Equipment","r":1},{"c":"IMGS2.4","d":"Non-Adherent Gauze Dressing [STERILE], 10cm x 10cm","g":"Dressing And Suturing Equipment","r":100},{"c":"IMGS2.5","d":"Paraffin (vaseline) Gauze Dressing [STERILE], 10cm x 10cm","g":"Dressing And Suturing Equipment","r":50},{"c":"IMGS2.6","d":"Elastic Fixation Bandage, 4m x 6cm","g":"Dressing And Suturing Equipment","r":3},{"c":"IMGS2.7A","d":"First-Aid Compression Dressing/Bandage, Unmedicated Ambulance Dressing [STERILE], Small (No. 1, No. 7, No. 13)","g":"Dressing And Suturing Equipment","r":5},{"c":"IMGS2.7B","d":"First-Aid Compression Dressing/Bandage, Unmedicated Ambulance Dressing [STERILE], Medium (No. 2, No. 8, No. 14)","g":"Dressing And Suturing Equipment","r":5},{"c":"IMGS2.7C","d":"First-Aid Compression Dressing/Bandage, Unmedicated Ambulance Dressing [STERILE], Large (No. 3, No. 9, No. 15)","g":"Dressing And Suturing Equipment","r":5},{"c":"IMGS2.8A","d":"Tubular Gauze Bandage, Finger Size 01, 5m","g":"Dressing And Suturing Equipment","r":1},{"c":"IMGS2.8B","d":"Applicator for Tubular Gauze Finger Bandage","g":"Dressing And Suturing Equipment","r":1},{"c":"IMGS2.9","d":"Elastic Adhesive Bandage, 4m x 6m","g":"Dressing And Suturing Equipment","r":10},{"c":"IMGS2.10","d":"Triangular Bandage /Sling","g":"Immobilization And Transportation Equipment","r":5},{"c":"IMGS2.11","d":"Plastic Sheet for Burn Patient [STERILE], Approx 90x120cm","g":"Dressing And Suturing Equipment","r":1},{"c":"IMGS2.12","d":"Honey For Dressing Wounds, 1kg (or Hydrogel Burn Kit)","g":"Dressing And Suturing Equipment","r":1},{"c":"IMGS2.13","d":"Adhesive Tape (Waterproof & Skin Friendly), 1.25cm x 5m","g":"Dressing And Suturing Equipment","r":10},{"c":"IMGS2.14","d":"Cotton Applicators, Wooden (Q-Tips)","g":"Dressing And Suturing Equipment","r":100},{"c":"IMGS2.15","d":"Safety Pins, Rustless, Medium Size","g":"Recommended Additional Equipment","r":50},{"c":"IMGS2.16","d":"Butterfly Sutures [STERILE], 3mm x 75mm","g":"Dressing And Suturing Equipment","r":20},{"c":"IMGS2.17","d":"Skin Adhesive, 2-octyl cyanoacrylate liquid [STERILE],  0.5 ml","g":"Dressing And Suturing Equipment","r":2},{"c":"IMGS2.18A","d":"Suture: Non-Absorbable (Silk/Nylon) or Absorbable (Vicryl/Catgut/Monocryl) with needle [STERILE], Size 1/0 (2/0 is also acceptable)","g":"Dressing And Suturing Equipment","r":10},{"c":"IMGS2.18B","d":"Suture: Non-Absorbable (Silk/Nylon) or Absorbable (Vicryl/Catgut/Monocryl) with needle [STERILE], Size 3/0","g":"Dressing And Suturing Equipment","r":10},{"c":"IMGS2.18C","d":"Suture: Non-Absorbable (Silk/Nylon) or Absorbable (Vicryl/Catgut/Monocryl) with needle [STERILE], Size 4/0 or 5/0","g":"Dressing And Suturing Equipment","r":10},{"c":"IMGS2.19A","d":"Disposable Gloves (Latex, Vinyl, Nitrile, etc.) [NON-STERILE], Medium","g":"Dressing And Suturing Equipment","r":50},{"c":"IMGS2.19B","d":"Disposable Gloves (Latex, Vinyl, Nitrile, etc.) [NON-STERILE], Large","g":"Dressing And Suturing Equipment","r":50},{"c":"IMGS2.19C","d":"Surgeons Gloves (Latex, Vinyl, Nitrile, etc.) [STERILE], Small (size 6.5) - *Unit is in PAIRS*","g":"General Medical Equipment","r":3},{"c":"IMGS2.19D","d":"Surgeons Gloves (Latex, Vinyl, Nitrile, etc.) [STERILE], Medium (approx size 7.5) - *Unit is in PAIRS*","g":"General Medical Equipment","r":3},{"c":"IMGS2.19E","d":"Surgeons Gloves (Latex, Vinyl, Nitrile, etc.) [STERILE], Large (approx size 8.5) - *Unit is in PAIRS*","g":"General Medical Equipment","r":3},{"c":"IMGS2.20","d":"Eye Pads [Sterile]","g":"Dressing And Suturing Equipment","r":3},{"c":"IMGS3.1","d":"Disposable Scalpels [STERILE], Size 23","g":"General Medical Equipment","r":20},{"c":"IMGS3.2","d":"Instrument Box, Stainless Steel","g":"Instruments","r":1},{"c":"IMGS3.3","d":"Surgical Scissors, Stainless Steel,  12cm (approx) straight","g":"General Medical Equipment","r":1},{"c":"IMGS3.4","d":"Bandage Scissors, Lister Type, Stainless Steel","g":"Instruments","r":1},{"c":"IMGS3.5","d":"Splinter Forceps, Stainless Steel","g":"Instruments","r":3},{"c":"IMGS3.6","d":"Toothed Forceps (Dissecting/Tissue), Stainless Steel","g":"General Medical Equipment","r":1},{"c":"IMGS3.7","d":"Needle Holder Forceps , Stainless Steel","g":"Instruments","r":1},{"c":"IMGS3.8","d":"Haemostatic Forceps/Clamps (Artery), Stainless Steel","g":"Dressing And Suturing Equipment","r":3},{"c":"IMGS3.9","d":"Disposable Razors","g":"General Medical Equipment","r":50},{"c":"IMGS4.1","d":"Tongue Depressors, disposable","g":"Examination And Monitoring Equipment","r":100},{"c":"IMGS4.2","d":"Reactive Test Strips for Urine Analysis such as Multistix TM or Combur TM (Blood, Glucose, Protein, Nitrite, Leukocytes)","g":"Examination And Monitoring Equipment","r":100},{"c":"IMGS4.3","d":"Microscope Slides","g":"Examination And Monitoring Equipment","r":100},{"c":"IMGS4.4","d":"Stethoscope","g":"Examination And Monitoring Equipment","r":1},{"c":"IMGS4.5","d":"Sphygmomanometer (Blood Pressure Monitor), Digital/Automatic Preferred","g":"Examination And Monitoring Equipment","r":1},{"c":"IMGS4.6A","d":"Thermometer, Standard Oral, Digital Preferred","g":"Examination And Monitoring Equipment","r":1},{"c":"IMGS4.6B","d":"Thermometer, Standard Rectal, Digital Preferred","g":"Examination And Monitoring Equipment","r":1},{"c":"IMGS4.7","d":"Thermometer, Hypothermic (sub-normal, low range), Digital Preferred","g":"Examination And Monitoring Equipment","r":1},{"c":"IMGS4.8","d":"Penlight, including blue cover","g":"Examination And Monitoring Equipment","r":1},{"c":"IMGS4.9","d":"Waterproof indelible marker","g":"Examination And Monitoring Equipment","r":1},{"c":"IMGS4.10","d":"Magnifying glass","g":"Examination And Monitoring Equipment","r":1},{"c":"IMGS4.11","d":"Temperature/Pulse/Respiratory Forms","g":"Form And Books","r":10},{"c":"IMGS4.12","d":"Cards for telemedical advice","g":"Form And Books","r":10},{"c":"IMGS4.13","d":"Medical Log Book","g":"Books and forms","r":1},{"c":"IMGS4.14","d":"Controlled Drug Register","g":"Form And Books","r":1},{"c":"IMGS4.15","d":"International Medical Guide For Ships (latest edition) IMGS3","g":"Form And Books","r":1},{"c":"DYN-001","d":"Dental Kit for Emergency Repairs","g":"Recommended Additional Equipment/ Dental","r":2},{"c":"IMGS4.16A","d":"Forms from Annex A Ship masters report form","g":"Form And Books","r":10},{"c":"IMGS4.16B","d":"Forms from Annex A Ships identity and navigational status form","g":"Form And Books","r":10},{"c":"IMGS4.16C","d":"Forms from Annex A Patient health status form","g":"Form And Books","r":10},{"c":"IMGS4.16D","d":"Forms from Annex A Primary physicians report form","g":"Form And Books","r":10},{"c":"IMGS4.17","d":"Vaccination requirements","g":"Form And Books","r":0},{"c":"IMGS5.1/IMO35A","d":"Syringes, Luer Connection, Disposable [STERILE], 2ml","g":"Equipment For Injection, Perfusion, Puncture And Catheterization","r":100},{"c":"IMGS5.2/IMO35B","d":"Syringes, Luer Connection, Disposable [STERILE], 5ml","g":"Equipment For Injection, Perfusion, Puncture And Catheterization","r":50},{"c":"IMGS5.3","d":"Syringes, Luer Connection, Disposable [STERILE], 10ml","g":"Equipment For Injection, Perfusion, Puncture And Catheterization","r":0},{"c":"IMGS5.4","d":"Hypodermic Subcutaneous Needle, Luer Connection, Disposable [STERILE], 16x0.5mm/ 23-25G","g":"Equipment For Injection, Perfusion, Puncture And Catheterization","r":20},{"c":"IMGS5.5/IMO29","d":"Hypodermic Intramuscular Needle, Luer Connection, Disposable [STERILE], 40x0.8mm/ 19-21G","g":"Equipment For Injection, Perfusion, Puncture And Catheterization","r":100},{"c":"IMGS5.6","d":"Blunt \"Drawing Up\" Needles, 19-21G","g":"Equipment For Injection, Perfusion, Puncture And Catheterization","r":20},{"c":"IMGS5.7A/IMO27","d":"Intravenous/IV Infusion Cannula, Luer-Lock Connection, non-recap type + mandarin, Venflon TM or equivalent [STERILE], 16G (1.7mm) or 19G","g":"Equipment for injection,perfusion, puncture and catheterisation","r":10},{"c":"IMGS5.7B","d":"Intravenous/IV Infusion Cannula, Luer-Lock Connection, non-recap type + mandarin, Venflon TM or equivalent [STERILE], 22G (0.8mm) or 21G","g":"Equipment for injection,perfusion, puncture and catheterisation","r":10},{"c":"IMGS5.8/IMO28","d":"Intravenous/IV Giving Set, Luer-Lock Connection, 3-way valve/connection [STERILE],","g":"Equipment for injection,perfusion, puncture and catheterisation","r":10},{"c":"IMGS5.9","d":"Tourniquet, blood taking type, for use with IV infusion cannula","g":"Equipment for injection,perfusion, puncture and catheterisation","r":1},{"c":"IMGS5.10A","d":"Penile Sheath Set","g":"Equipment For Injection, Perfusion, Puncture And Catheterization","r":2},{"c":"IMGS5.10B","d":"Indwelling Urinary Catheter [STERILE], 14CH","g":"Equipment For Injection, Perfusion, Puncture And Catheterization","r":0},{"c":"IMGS5.11A","d":"Short Term Urinary Catheter, 12CH","g":"Equipment For Injection, Perfusion, Puncture And Catheterization","r":2},{"c":"IMGS5.11B","d":"Short Term Urinary Catheter, 16CH","g":"Equipment For Injection, Perfusion, Puncture And Catheterization","r":2},{"c":"IMGS5.11C","d":"Catheterisation Set [STERILE]","g":"Equipment for injection,perfusion, puncture and catheterisation","r":0},{"c":"IMGS5.12","d":"Urine Collection Set (Bag & Tube)","g":"Equipment for injection,perfusion, puncture and catheterisation","r":2},{"c":"IMGS6.1","d":"Eye Protection, Plastic Goggles, Safety Glasses, or Full-Face Mask","g":"General Medical Equipment","r":2},{"c":"IMGS6.2","d":"Disposable Plastic Apron","g":"General Medical Equipment","r":20},{"c":"IMGS6.3","d":"Kidney Dish, Plastic or Stainless Steel, 825ml","g":"General Medical Equipment","r":2},{"c":"IMGS6.4","d":"Dressing Towels, Plastic-Basked Absorbant [STERILE], 50x50cm (approx)","g":"Dressing And Suturing Equipment","r":10},{"c":"IMGS6.5","d":"Safety Box for Sharps Disposal","g":"General Medical Equipment","r":1},{"c":"IMGS6.6","d":"Disposable Face Masks","g":"General Medical Equipment","r":50},{"c":"IMGS6.7","d":"Tape Measure","g":"General Medical Equipment","r":1},{"c":"IMGS6.8","d":"Waterproof Plastic Draw Sheet, 1m x 2m (approx)","g":"Dressing And Suturing Equipment","r":2},{"c":"IMGS6.9","d":"Bedpan (Plastic or Stainless Steel)","g":"General Medical Equipment","r":1},{"c":"IMGS6.10","d":"Hot Water Bag/Bottle with cover","g":"General Medical Equipment","r":1},{"c":"IMGS6.11","d":"Male Urine Bottle, Plastic","g":"General Medical Equipment","r":1},{"c":"IMGS6.12","d":"Reusable Ice Bag or Cold/Hot Pack","g":"General Medical Equipment","r":1},{"c":"IMGS6.13","d":"Aluminum  Foil Blanket","g":"General Medical Equipment","r":1},{"c":"IMGS6.14","d":"Condoms","g":"General Medical Equipment","r":100},{"c":"IMGS6.15","d":"Plastic Wash Bottle, 250ml","g":"General Medical Equipment","r":1},{"c":"IMGS6.16","d":"Plastic Bottle with screw top, 1L (1000ml)","g":"Recommended Additional Equipment","r":3},{"c":"IMGS6.17","d":"Dressing Tray, 300x300x30mm (approx)","g":"Dressing And Suturing Equipment","r":1},{"c":"IMGS6.18","d":"Basin/Lotion Wash Bowl (Plastic or Stainless Steel)","g":"General Medical Equipment","r":3},{"c":"IMGS6.19","d":"Specimen Jars with lids and labels, 100ml (approx)","g":"General Medical Equipment","r":10},{"c":"IMGS6.20A","d":"Plaster of Paris Bandages, 5cm x 2.7m (approx)","g":"General Medical Equipment","r":12},{"c":"IMGS6.20B","d":"Plaster of Paris Bandages, 10cm x 2.7m (approx)","g":"General Medical Equipment","r":12},{"c":"IMGS6.21A","d":"Stockinette Under-Cast Padding, Adult Arm Size (5cm)","g":"General Medical Equipment","r":1},{"c":"IMGS6.21B","d":"Stockinette Under-Cast Padding, Adult Leg Size (7.5cm)","g":"General Medical Equipment","r":1},{"c":"IMGS6.22","d":"Cotton Wool Roll, 100g","g":"Dressing And Suturing Equipment","r":10},{"c":"IMGS6.23","d":"Alcohol (70%) Skin Swabs For Pre-Injection","g":"Disinfection, Disinsectisation And Prophylaxis","r":200},{"c":"IMGS6.24","d":"Nail Brush","g":"General Medical Equipment","r":1},{"c":"IMGS6.25","d":"Thermometer for Refrigerator","g":"General Medical Equipment","r":1},{"c":"IMGS6.26","d":"Mortuary Transfer Bag","g":"General Medical Equipment","r":1},{"c":"IMGS6.27","d":"Water Chlorination Compound (Disinfectant set including measure kit and test strips for pH/residual chlorine), 500g","g":"Disinfection, Disinsectisation And Prophylaxis","r":0},{"c":"IMGS6.28","d":"Disinfectant Solution for Medical Instruments, 1000ml: 3% aqueous phenolic solution","g":"Disinfection, Disinsectisation And Prophylaxis","r":0},{"c":"IMGS6.29","d":"Disinfectant for Surfaces and Floor (non-food handling area), 1000ml concentrate: 2% cetrimide solution or 3% aqueous phenolic solution","g":"Disinfection, Disinsectisation And Prophylaxis","r":0},{"c":"IMGS6.30","d":"Disinfectant for Surfaces and Floor (food handling area), 1000ml concentrate: sodium hychlorite 100mg/litre","g":"Disinfection, Disinsectisation And Prophylaxis","r":0},{"c":"IMGS6.31","d":"Chlorpyrifos in bait stations or gels (for cockroaches)","g":"Disinfection, Disinsectisation And Prophylaxis","r":0},{"c":"IMGS6.32","d":"Chlorpyrifos-methyl spray (insecticide)","g":"Disinfection, Disinsectisation And Prophylaxis","r":0},{"c":"IMGS6.33","d":"Insecticide Spray, Permethrine, natural pyrethrins, or chlorpyriphos-methyl","g":"Disinfection, Disinsectisation And Prophylaxis","r":0},{"c":"IMGS7.1","d":"Malleable Finger Splint, Small","g":"Immobilization And Transportation Equipment","r":1},{"c":"IMGS7.2","d":"Malleable Forearm/Hand Splint, Medium","g":"Immobilization And Transportation Equipment","r":2},{"c":"IMGS7.3","d":"Malleable Leg Splint, Large","g":"Immobilization And Transportation Equipment","r":2},{"c":"IMGS7.4","d":"Stretcher, Suitable Type for Vessel, at least one of the following: Neil Robertson, Basket, Paraguard, Trelleborg, Scoop","g":"Immobilization And Transportation Equipment","r":1},{"c":"IMGS7.5","d":"Neck Collar for Immobilization, Adjustable Adult Semi-Rigid (Ambu Perfit ACE TM, Stiffneck TM Select, etc. or SET OF 3 \"one size\" units (small, medium & large)","g":"Immobilization And Transportation Equipment","r":1},{"c":"IMO-01","d":"Amoxicillin Capsules, 500mg Capsules","g":"Anti-Infective/Antibiotics/ General use - Respiratory tract - UTIs - Skin","r":30},{"c":"IMO-05","d":"Beclomethasone Inhaler, 50mcg/dose x 200 doses or Budenoside Inhaler, 200mcg/dose x 100 doses","g":"Respiratory System","r":5},{"c":"IMO-07","d":"Calcium Gluconate 2.5% Gel, 25g tube","g":"Compounds Promoting Rehydration, Caloric Intake, Plasma Expansion, Electrolyte disorders","r":5},{"c":"IMO-08","d":"Calcium Gluconate Effervescent Tablets, 1g Tablets","g":"Compounds Promoting Rehydration, Caloric Intake, Plasma Expansion, Electrolyte disorders","r":20},{"c":"IMO-09","d":"Cefuroxime Injection Vials, 750mg Injection Vials","g":"Anti-Infective/Antibiotics/ General use - Respiratory - UTIs - Skin","r":10},{"c":"IMO-11","d":"Diazepam Rectal Tubes, 10mg Tubes (STORE IN SAFE)","g":"Anxiolytic- Spasms- Insomnia/ Nervous System","r":5},{"c":"IMO-12","d":"Erythromycin Tablets, 500mg Tablets","g":"Anti-Infective/Antibiotics/ General use - Respiratory - UTIs - Skin","r":60},{"c":"IMO-13","d":"Ethyl Alcohol (Ethanol) 99.5% *MUST BE FOR INTERNAL USE*, 500ml bottle","g":"Disinfection, Disinsectisation And Prophylaxis","r":3},{"c":"IMO-16","d":"Metocloperamide, 5mg/ml  - 2ml Ampoule","g":"Gastro Intestinal System- anti nausea","r":30},{"c":"IMO-17","d":"Metronidazole Suppositories, 1000mg (1g)","g":"Antibiotics","r":10},{"c":"IMO-23","d":"Plasma Expander, gelatine based (Haemacel/Gelafusine TM), 500ml","g":"Compounds Promoting Rehydration, Caloric Intake And Plasma Expansion","r":3},{"c":"IMO-26A","d":"Guedel (Oropharyngeal) Airway, Size 2/Small","g":"Resuscitation Equipment","r":2},{"c":"IMO-32A","d":"Oxygen Cylinder 40 litre/200 bar","g":"Resuscitation Equipment","r":0},{"c":"IMO-32B","d":"Regulator- Multiflow with TWO ports","g":"General Medical Equipment","r":0},{"c":"IMO-33A","d":"Portable Oxygen Therapy/ Giving Set","g":"Resuscitation Equipment","r":0},{"c":"IMO-33B","d":"Spare Oxygen Cylinder (2 litre/200)","g":"Resuscitation Equipment","r":0},{"c":"IMO-34A","d":"Rectal Infusion Set","g":"Equipment for injection,perfusion, puncture and catheterisation","r":1},{"c":"IMO-34B","d":"26 French Gauge Catheter (for use with IMO-34A)","g":"Equipment for injection,perfusion, puncture and catheterisation","r":6},{"c":"IMGS4.18","d":"QUANTIFICATION ADDENDUM:INT'L MEDICAL GUIDE FOR SHIPS, 2010","g":"Form And Books","r":1}],"batches":[{"c":"IMGS01","n":"ASPIRIN TABS 325MG (100)","b":"Y-30","e":"2027-07-31","q":200},{"c":"IMGS02","n":"ACYCLOVIR TABLETS 400MG (100)","b":"E7E132","e":"2028-05-31","q":100},{"c":"IMGS03","n":"Adrenaline (Epinephrine) Injection, 1:1000 1ml Injection","b":"","e":"2027-11-01","q":10},{"c":"IMGS04/IMO02","n":"TETRACAINE OPHTHALMIC DROPS 0.5% 10ML (1)","b":"AM-2501","e":"2027-09-30","q":5},{"c":"IMGS05","n":"Co-Amoxiclav (Amoxicillin + Clavulanate) Tablets, 1000mg (875mg/125mg) Tablets or 625mg (500mg/125mg) Tablets","b":"","e":"2028-08-01","q":30},{"c":"IMGS05","n":"AMOXICILLIN AND CLAVULANATE POTASSIUM (CO-AMOXI CLAV) 500MG/125MG (20)","b":"EA651","e":"2028-02-28","q":60},{"c":"IMGS06","n":"Malarone Tablets [Anti-Malaria], 1 Bottle of Tablets","b":"","e":"2027-06-04","q":6},{"c":"IMGS07","n":"ARTEMETHER INJ 80MG/ML 1ML (6)","b":"L240306A","e":"2027-02-28","q":12},{"c":"IMGS07","n":"ARTEMETER 80MG/ML-1ML INJ AMP (6)","b":"","e":"2029-07-31","q":12},{"c":"IMGS08","n":"ARTEMETHER AND LUMEFANTRINE TABS 20MG/120MG (24)","b":"Y-34","e":"2027-07-31","q":48},{"c":"IMGS09/IMO04","n":"ATROPINE SULFATE 1MG/ML-1ML INJ AMP (5)","b":"","e":"2029-04-30","q":15},{"c":"IMGS10","n":"AZITHROMYCIN TABS 500MG (3)","b":"DL0059","e":"2027-11-30","q":12},{"c":"IMGS11","n":"CEFTRIAXONE 1G INJ AMP + SOLVENT (5)","b":"","e":"2028-09-30","q":60},{"c":"IMGS12","n":"CETIRIZINE HCL TABS 10MG (100)","b":"T-2501049","e":"2027-12-31","q":100},{"c":"IMGS13/IMO10","n":"Charcoal Activated Powder, 50g Activated Charcoal Powder","b":"","e":"2027-06-01","q":3},{"c":"IMGS13/IMO10","n":"Charcoal Activated Powder, 50g Activated Charcoal Powder","b":"","e":"2027-07-01","q":1},{"c":"IMGS13/IMO10","n":"Charcoal Activated Powder, 50g Activated Charcoal Powder","b":"","e":"2030-03-01","q":2},{"c":"IMGS14","n":"Ciprofloxacin Tablets, 250mg Tablets","b":"","e":"2028-11-30","q":28},{"c":"IMGS14","n":"CIPROFLOXACIN TABS 250MG (100)","b":"Y15","e":"2027-01-31","q":100},{"c":"IMGS14","n":"CIPROFLOXACIN 250MG TAB (20)","b":"","e":"2028-03-31","q":40},{"c":"IMGS15","n":"Clove Oil, 10ml Bottle","b":"","e":"2027-02-01","q":3},{"c":"IMGS15","n":"Clove Oil, 10ml Bottle","b":"","e":"2030-03-30","q":2},{"c":"IMGS15","n":"CLOVE BUD OIL 5ML (1)","b":"R-2101","e":"2027-11-30","q":1},{"c":"IMGS15","n":"CLOVE OIL TOOTH ANESTHETIC 10ML (1)","b":"","e":"2031-08-31","q":4},{"c":"IMGS16","n":"DEXAMETHASONE SODIUM PHOSPHATE INJ 4MG/ML 1ML (10)","b":"RE-2511","e":"2028-01-31","q":20},{"c":"IMGS16","n":"DEXAMETHASON 4MG/ML-1ML INJ AMP (10)","b":"F05A01","e":"2028-01-31","q":10},{"c":"IMGS17","n":"BUSPIRONE HCL TABS 5MG (100)","b":"MET24013","e":"2027-02-28","q":100},{"c":"IMGS17","n":"DIAZEPAM 5MG TAB (30)","b":"1006645","e":"2031-02-28","q":60},{"c":"IMGS18","n":"SENNA TABLETS 7.5MG (100)","b":"113205","e":"2028-11-30","q":100},{"c":"IMGS18","n":"DULCOLAX BISACODYL 5MG TAB (30)","b":"","e":"2027-11-30","q":30},{"c":"IMGS19","n":"Doxycycline Tablets, 100mg Tablets","b":"","e":"2028-11-30","q":42},{"c":"IMGS19","n":"DOXYCYCLINE HYCLATE TABS 100MG (100)","b":"Y-19","e":"2027-01-31","q":100},{"c":"IMGS20","n":"SANITIZING GEL 3 ACTION HAND WITH MOISTURISER SPRAY 60ML (1)","b":"202402","e":"2028-02-28","q":4},{"c":"IMGS20","n":"HAND SANITISER FOAM ALCOHOL FREE 100ML (1)","b":"B17217","e":"2027-05-31","q":4},{"c":"IMGS20","n":"ALCOHOL HANDCLEANER 500ML (1)","b":"","e":"-","q":8},{"c":"IMGS21","n":"Ethanol 70% Instrument and Surface Disinfectant, Ethanol or Isopropanyl 70%,  500ml","b":"","e":"2030-05-01","q":200},{"c":"IMGS21","n":"SWABS ALCOHOL PREP PAD (100)","b":"20230630","e":"2028-06-29","q":100},{"c":"IMGS22/IMO14","n":"Fluorescein 1% Eye Test Strips, Eye strips -or- 1ml single use vials","b":"","e":"2027-01-01","q":100},{"c":"IMGS22/IMO14","n":"Fluorescein 1% Eye Test Strips, Eye strips -or- 1ml single use vials","b":"","e":"2027-05-01","q":100},{"c":"IMGS23/IMO15","n":"Frusemide/Furosemide Injection, 10mg/ml - 2ml Ampoule","b":"","e":"2028-08-01","q":10},{"c":"IMGS24","n":"GLUCAGON HYPOKIT 1MG (1)","b":"GLLB5A1","e":"2027-01-31","q":1},{"c":"IMGS24","n":"GLUCAGON 1MG HYPOKIT READY TO USE INJ (1)","b":"","e":"2028-04-30","q":1},{"c":"IMGS25","n":"Haloperidol Ampoule, 5mg/ml Ampoules (STORE IN SAFE)","b":"","e":"2028-01-01","q":10},{"c":"IMGS25","n":"HALOPERIDOL INJ 5MG/ML 1ML (10)","b":"GA25C-25","e":"2028-02-28","q":10},{"c":"IMGS26","n":"Hydrocortisone 1% Cream, 20-30g Tube","b":"","e":"2027-05-01","q":8},{"c":"IMGS26","n":"Hydrocortisone 1% Cream, 20-30g Tube","b":"","e":"2029-06-01","q":8},{"c":"IMGS27","n":"IBUPROFEN TABS 400MG (100)","b":"Y-36","e":"2027-12-31","q":90},{"c":"IMGS27","n":"IBUPROFEN 400MG TAB (50)","b":"","e":"2028-12-31","q":400},{"c":"IMGS28","n":"INSECT REPELLENT 20% DEET STICK 50ML (AZARON) (1)","b":"5441430","e":"2030-11-30","q":20},{"c":"IMGS29","n":"ISOSORBIDE DINITRATE TABS 5MG (100)","b":"EAT4445","e":"2028-03-31","q":100},{"c":"IMGS30","n":"Lignocaine (Lidocaine) 1% Ampoules, without Adrenaline, 5ml Ampoule","b":"","e":"2028-01-01","q":20},{"c":"IMGS31","n":"Loperamide Anti-Diarrhoeal Tablets, 2mg Capsule","b":"","e":"2029-11-01","q":120},{"c":"IMGS32","n":"MEBENDAZOLE TABS 100MG (6)","b":"Y-38","e":"2028-01-31","q":6},{"c":"IMGS33","n":"Metoprolol Tablets, 100mg Tablets","b":"","e":"2030-12-01","q":40},{"c":"IMGS33","n":"METOPROLOL TAB 100MG (28)","b":"HV0024002","e":"2027-03-31","q":84},{"c":"IMGS33","n":"METOPROLOL TAB 100MG (28)","b":"P2402183","e":"2027-05-31","q":28},{"c":"IMGS34","n":"Metronidazole Tablets, 400mg or 500mg Tablets","b":"","e":"2028-06-01","q":63},{"c":"IMGS34","n":"METRONIDAZOLE TABS 500MG (100)","b":"Y-18","e":"2027-01-31","q":100},{"c":"IMGS35","n":"MICONAZOLE NITRATE CREAM 2% 15G (1)","b":"EMP2501","e":"2028-02-28","q":8},{"c":"IMGS35","n":"MICONAZOL 2% CREAM 30G (1)","b":"","e":"2027-11-30","q":6},{"c":"IMGS35","n":"MICONAZOL 2% CREAM 30G (1)","b":"","e":"2028-04-30","q":2},{"c":"IMGS36","n":"PHENYTOIN INJ 250MG/5ML (5)","b":"6513","e":"2027-04-30","q":10},{"c":"IMGS36","n":"MIDAZOLAM 5MG/1ML-1ML INJ INTRA/RECTAL AMP (5)","b":"60225e/1","e":"2029-01-31","q":10},{"c":"IMGS37","n":"MISOPROSTOL TABS 100MCG (100)","b":"TY-100003","e":"2027-02-28","q":100},{"c":"IMGS38/IMO18","n":"KETOROLAC TROMETHAMINE INJ 30MG/ML IM/IV (10)","b":"KTA24002","e":"2027-06-30","q":30},{"c":"IMGS38/IMO18","n":"MORPHINE 10MG/ML-1ML INJ AMP (10)","b":"2620712","e":"2029-04-30","q":40},{"c":"IMGS39","n":"KETOROLAC TROMETHAMINE TABS 10MG (100)","b":"TY130003","e":"2027-02-28","q":100},{"c":"IMGS40/IMO19","n":"NALOXONE HCL INJ 0.4MG/ML IM/IV 1ML (10)","b":"I5D044","e":"2028-03-31","q":10},{"c":"IMGS41","n":"Omeprazole Tablets, 20mg Tablets","b":"","e":"2027-11-01","q":28},{"c":"IMGS41","n":"OMEPRAZOL 20MG CAP (90)","b":"","e":"2029-02-28","q":90},{"c":"IMGS42","n":"ONDANSETRON TABS 4MG [ZOFRAN] (30)","b":"T-2501036","e":"2027-12-31","q":56},{"c":"IMGS43/IMO20","n":"Oral Rehydration Salts (Sodium Chloride & Glucose), Sachets of powder","b":"","e":"2027-07-01","q":45},{"c":"IMGS43/IMO20","n":"Oral Rehydration Salts (Sodium Chloride & Glucose), Sachets of powder","b":"","e":"2028-05-01","q":10},{"c":"IMGS43/IMO20","n":"ORAL REHYDRATION SALTS 20.5G SACHETS (40)","b":"824578","e":"2027-05-31","q":200},{"c":"IMGS44","n":"Oxymetazoline 0.5% (or equivalent) Nasal Decongestant Drops or Spray, Oxymetazoline 0.5% Drops or Spray","b":"","e":"2028-03-01","q":8},{"c":"IMGS44","n":"NASAL DECONGESTANT SPRAY OXYMETAZOLINE 0.05% 30ML (1)","b":"HNOH25001","e":"2027-01-31","q":8},{"c":"IMGS45/IMO21","n":"Paracetamol (Acetaminophen) Tablets, 500mg Tablets","b":"","e":"2031-02-01","q":180},{"c":"IMGS45/IMO21","n":"Paracetamol (Acetaminophen) Tablets, 500mg Tablets","b":"","e":"2031-03-01","q":120},{"c":"IMGS45/IMO21","n":"ACETAMINOPHEN TABS 500MG (100)","b":"Y-28","e":"2027-07-31","q":100},{"c":"IMGS46","n":"PERMETHRIN LOTION 5% 50ML (1)","b":"A196A","e":"2027-02-28","q":8},{"c":"IMGS46","n":"PRIODERM DIMETICON LOTION 100ML (1)","b":"","e":"2029-06-30","q":8},{"c":"IMGS47","n":"Permethrin 5% Skin Lotion, 250g Lotion","b":"","e":"2027-01-01","q":1},{"c":"IMGS47","n":"Permethrin 5% Skin Lotion, 250g Lotion","b":"","e":"2029-06-01","q":8},{"c":"IMGS47","n":"PERMETHRIN 5% CREAM 30GM (1)","b":"2580","e":"2028-05-31","q":7},{"c":"IMGS47","n":"PERMETRIN GEL/CREAM 5% 30G (1)","b":"","e":"2029-01-31","q":10},{"c":"IMGS48","n":"Povidone Iodine 10% Ointment, 25-50g Ointment","b":"","e":"2027-07-01","q":2},{"c":"IMGS48","n":"Povidone Iodine 10% Ointment, 25-50g Ointment","b":"","e":"2028-02-01","q":4},{"c":"IMGS49","n":"POVIDONE IODINE SOLUTION 237ML (1)","b":"OA-02","e":"2028-03-31","q":3},{"c":"IMGS49","n":"POVIDONE 10% IODINE SOLUTION 125ML (1)","b":"","e":"2029-09-30","q":4},{"c":"IMGS50","n":"PREDNISOLONE 20MG TAB (30)","b":"","e":"2028-12-31","q":30},{"c":"IMGS52/IMO24","n":"Salbutamol (Albuterol) Inhaler","b":"","e":"2028-03-01","q":2},{"c":"IMGS52/IMO24","n":"SALBUTAMOL INHALER 100MCG 200-DOSE (1)","b":"IE24137","e":"2027-04-30","q":4},{"c":"IMGS52/IMO24","n":"SALBUTAMOL AEROSOL 0.1MG/DOSE 200 DOSES (1)","b":"","e":"2028-12-31","q":5},{"c":"IMGS52A/IMO06","n":"VOLUMATIC SPACER DEVICE (1)","b":"10241232","e":"-","q":0},{"c":"IMGS52A/IMO06","n":"VOLUMATIC SPACER DEVICE WITH MASK, SIZE L (1)","b":"23CP20","e":"-","q":0},{"c":"IMGS52A/IMO06","n":"VOLUMATIC SPACER CHAMBER FLAT (1)","b":"","e":"-","q":1},{"c":"IMGS53/IMO25","n":"SODIUM CHLORIDE IV 1000ML 0.9% (1)","b":"250458151","e":"2027-12-31","q":2},{"c":"IMGS53/IMO25","n":"SODIUM CHLORIDE INJECTION 0.9% 1000ML (1)","b":"81173","e":"2028-02-29","q":3},{"c":"IMGS55/IMO03","n":"Tetracycline 1% Eye Ointment, 5g Tube","b":"","e":"2027-10-01","q":2},{"c":"IMGS55/IMO03","n":"Tetracycline 1% Eye Ointment, 5g Tube","b":"","e":"2027-12-01","q":4},{"c":"IMGS55/IMO03","n":"TETRACYCLINE HCI OPHTHALMIC OINTMENT USP 1% 5G (1)","b":"II03","e":"2027-04-30","q":7},{"c":"IMGS55/IMO03","n":"TETRACYCLIN+HYDROCORT EYE OINTMENT (1)","b":"","e":"2029-03-31","q":8},{"c":"IMGS59/IMO22","n":"Vitamin K (Phytomenadione) Ampoule, 10mg/ml 1ml Ampoule","b":"","e":"2027-07-01","q":5},{"c":"IMGS59/IMO22","n":"PHYTOMENADIONE (VIT. K) 10MG/ML-1ML AMP (5)","b":"","e":"2027-05-31","q":5},{"c":"IMGS60/IMO09a","n":"Water For Injection (STERILE), 5ml vials","b":"","e":"2028-05-01","q":10},{"c":"IMGS60/IMO09a","n":"WATER FOR INJECTION 5ML (1)","b":"K2010537","e":"2027-06-30","q":10},{"c":"IMGS60/IMO09a","n":"WATER STERILE FOR INJ 10ML (10)","b":"WD25B001","e":"2029-01-31","q":50},{"c":"IMGS61","n":"ZIDOVUDINE+LAMIVUDINE 300MG/150MG TAB (30)","b":"","e":"2028-03-31","q":60},{"c":"IMGS62","n":"Zinc Oxide 20% Paste or Ointment, 50-100g Tube","b":"","e":"2029-03-31","q":2},{"c":"IMGS62","n":"ZINC OXIDE OINT. 1OZ (28.4G)","b":"C038A","e":"2028-03-31","q":4},{"c":"IMGS62","n":"ZINC OXIDE 10% OINTMENT 100G (1)","b":"","e":"2029-05-31","q":6},{"c":"IMGS1.1","n":"Oxygen Therapy/ Resuscitator Set Containing:","b":"","e":"-","q":1},{"c":"IMGS1.1C","n":"Flowmeter/Regulator, 4l/minute minimum","b":"","e":"-","q":1},{"c":"IMGS1.1C1","n":"Oxygen Tubing, 7ft, no crush","b":"","e":"-","q":1},{"c":"IMGS1.1D1/IMO30","n":"Disposable Oxygen Face Masks, Medium Concentration","b":"","e":"-","q":3},{"c":"IMGS1.1D2","n":"Disposable Oxygen Face Masks, Non-Rebreathing","b":"","e":"-","q":3},{"c":"IMGS1.2A/IMO26B","n":"Guedel (Oropharyngeal) Airway, Size 3/Medium","b":"","e":"-","q":2},{"c":"IMGS1.2B/IMO26C","n":"Guedel (Oropharyngeal) Airway, Size 4/Large","b":"","e":"-","q":2},{"c":"IMGS1.3A","n":"Mechanical Aspirator, Manual/hand operated (Res-Q-Vac TM, V-Vac TM, etc.)","b":"","e":"-","q":2},{"c":"IMGS1.3B","n":"CATHETER, DISPOSABLE SUCTION FR12 (1)","b":"2322838","e":"2028-10-09","q":2},{"c":"IMGS1.4/IMO31","n":"Bag, Valve, Mask Resuscitator (BVM), Including face masks, small, medium and large","b":"","e":"-","q":2},{"c":"IMGS1.5","n":"Pocket Resuscitation Face Mask, (Laerdal Type/cuffed, Brook Airway, Lifeway, etc.)","b":"","e":"-","q":1},{"c":"IMGS2.1","n":"PLASTERS WASHPR ASSORTED [LS] (100)","b":"2793","e":"2029-11-30","q":200},{"c":"IMGS2.2A","n":"Sterile Gauze Pads/Compress [STERILE], 5cm x 5cm","b":"","e":"2027-04-01","q":25},{"c":"IMGS2.2A","n":"STERILE GAUZE SWABS 7.5 X 7.5CM [LS] (25)","b":"2807","e":"2029-12-31","q":70},{"c":"IMGS2.2A","n":"GAUZE PAD STERILE 5X5CM (25)","b":"","e":"2031-01-31","q":100},{"c":"IMGS2.2B","n":"GAUZE SWABS 10CM X 10CM (100)","b":"20220110","e":"2027-01-01","q":100},{"c":"IMGS2.2B","n":"GAUZE PAD STERILE 10X10CM (25)","b":"","e":"2031-03-31","q":100},{"c":"IMGS2.3","n":"Gauze Absorbant Roll, 1m","b":"","e":"2030-07-01","q":2},{"c":"IMGS2.4","n":"Non-Adherent Gauze Dressing [STERILE], 10cm x 10cm","b":"","e":"-","q":100},{"c":"IMGS2.5","n":"PARAFFIN GAUZE, 10X10CM (10)","b":"200842110","e":"2027-10-01","q":30},{"c":"IMGS2.5","n":"PARAFFIN GAUZE DRESSING 10X10CM (10)","b":"","e":"2030-10-31","q":50},{"c":"IMGS2.6","n":"Elastic Fixation Bandage, 4m x 6cm","b":"","e":"-","q":2},{"c":"IMGS2.6","n":"BANDAGE ELASTIC HYDROFILE 6CMX4M (5)","b":"","e":"2031-01-31","q":5},{"c":"IMGS2.7A","n":"First-Aid Compression Dressing/Bandage, Unmedicated Ambulance Dressing [STERILE], Small (No. 1, No. 7, No. 13)","b":"","e":"2027-02-01","q":5},{"c":"IMGS2.7A","n":"FIRST AID DRESSING NO.1 (13) S 6X8CM (5)","b":"","e":"2031-06-30","q":5},{"c":"IMGS2.7B","n":"First-Aid Compression Dressing/Bandage, Unmedicated Ambulance Dressing [STERILE], Medium (No. 2, No. 8, No. 14)","b":"","e":"2028-03-01","q":5},{"c":"IMGS2.7C","n":"First-Aid Compression Dressing/Bandage, Unmedicated Ambulance Dressing [STERILE], Large (No. 3, No. 9, No. 15)","b":"","e":"2027-04-01","q":5},{"c":"IMGS2.7C","n":"FIRST AID DRESSING NO.3 (15) L 10X12CM (5)","b":"","e":"2031-01-31","q":5},{"c":"IMGS2.8A","n":"TUBULAR GAUZE FINGER BANDAGE WITH APPLICATOR (1)","b":"","e":"2028-09-19","q":1},{"c":"IMGS2.8B","n":"APPLICATOR, FINGER (1)","b":"","e":"2044-02-22","q":1},{"c":"IMGS2.9","n":"Elastic Adhesive Bandage, 4m x 6m","b":"","e":"-","q":14},{"c":"IMGS2.10","n":"Triangular Bandage /Sling","b":"","e":"-","q":47},{"c":"IMGS2.11","n":"Plastic Sheet for Burn Patient [STERILE], Approx 90x120cm","b":"","e":"-","q":2},{"c":"IMGS2.11","n":"Plastic Sheet for Burn Patient [STERILE], Approx 90x120cm","b":"","e":"2027-06-01","q":2},{"c":"IMGS2.12","n":"Honey For Dressing Wounds, 1kg (or Hydrogel Burn Kit)","b":"","e":"2027-07-01","q":1},{"c":"IMGS2.13","n":"Adhesive Tape (Waterproof & Skin Friendly), 1.25cm x 5m","b":"","e":"-","q":8},{"c":"IMGS2.13","n":"TAPE NON-WOVEN SURGICAL 2.5CM X 9M (1)","b":"20230705","e":"2028-07-31","q":2},{"c":"IMGS2.14","n":"Cotton Applicators, Wooden (Q-Tips)","b":"","e":"-","q":500},{"c":"IMGS2.15","n":"Safety Pins, Rustless, Medium Size","b":"","e":"-","q":200},{"c":"IMGS2.16","n":"Butterfly Sutures [STERILE], 3mm x 75mm","b":"","e":"-","q":60},{"c":"IMGS2.16","n":"Butterfly Sutures [STERILE], 3mm x 75mm","b":"","e":"2027-11-01","q":5},{"c":"IMGS2.17","n":"SKINGLUE (CYANOCRYLATE) DERMABOND 0.36ML (2)","b":"","e":"2028-05-31","q":2},{"c":"IMGS2.18A","n":"SUTURE WITH NEEDLE [SILK] 2/0 (1)","b":"623364","e":"2028-09-07","q":6},{"c":"IMGS2.18A","n":"SUTURE SIZE 2-0 NON ABSORBABLE (1)","b":"CA251543","e":"2030-03-03","q":4},{"c":"IMGS2.18B","n":"Suture: Non-Absorbable (Silk/Nylon) or Absorbable (Vicryl/Catgut/Monocryl) with needle [STERILE], Size 3/0","b":"","e":"2027-02-01","q":2},{"c":"IMGS2.18B","n":"SUTURE WITH NEEDLE [SILK] 3/0 (1)","b":"623435","e":"2028-10-27","q":5},{"c":"IMGS2.18B","n":"SUTURE SIZE 3-0 NON-ABSORBABLE (1)","b":"CA244595","e":"2029-07-26","q":3},{"c":"IMGS2.18B","n":"SUTURE SILK NON-ABSORB 3-0 + NEEDLE (3)","b":"","e":"2031-01-31","q":12},{"c":"IMGS2.18C","n":"SUTURE SIZE 5-0 NON ABSORBABLE (1)","b":"CA251542","e":"2030-03-03","q":8},{"c":"IMGS2.19A","n":"GLOVES VINYL P/FREE N/STERILE MEDIUM (100)","b":"2442970","e":"2029-12-05","q":100},{"c":"IMGS2.19B","n":"Disposable Gloves (Latex, Vinyl, Nitrile, etc.) [NON-STERILE], Large","b":"","e":"-","q":50},{"c":"IMGS2.19C","n":"GLOVES LATEX POWDER FREE STERILE SMALL (PAIR)","b":"TSFSMB1H24","e":"2029-07-31","q":3},{"c":"IMGS2.19D","n":"Surgeons Gloves (Latex, Vinyl, Nitrile, etc.) [STERILE], Medium (approx size 7.5) - *Unit is in PAIRS*","b":"","e":"-","q":3},{"c":"IMGS2.19E","n":"Surgeons Gloves (Latex, Vinyl, Nitrile, etc.) [STERILE], Large (approx size 8.5) - *Unit is in PAIRS*","b":"","e":"-","q":3},{"c":"IMGS2.20","n":"Eye Pads [Sterile]","b":"","e":"2027-02-01","q":13},{"c":"IMGS2.20","n":"EYE PAD STERILE 75X80MM (5)","b":"","e":"2030-03-31","q":5},{"c":"IMGS3.1","n":"Disposable Scalpels [STERILE], Size 23","b":"","e":"2027-05-01","q":60},{"c":"IMGS3.2","n":"Instrument Box, Stainless Steel","b":"","e":"-","q":1},{"c":"IMGS3.3","n":"Surgical Scissors, Stainless Steel,  12cm (approx) straight","b":"","e":"-","q":2},{"c":"IMGS3.4","n":"Bandage Scissors, Lister Type, Stainless Steel","b":"","e":"-","q":2},{"c":"IMGS3.5","n":"Splinter Forceps, Stainless Steel","b":"","e":"-","q":3},{"c":"IMGS3.6","n":"Toothed Forceps (Dissecting/Tissue), Stainless Steel","b":"","e":"-","q":2},{"c":"IMGS3.7","n":"Needle Holder Forceps , Stainless Steel","b":"","e":"-","q":2},{"c":"IMGS3.8","n":"Haemostatic Forceps/Clamps (Artery), Stainless Steel","b":"","e":"-","q":3},{"c":"IMGS3.9","n":"RAZOR DISPOSABLE (1)","b":"","e":"-","q":40},{"c":"IMGS3.9","n":"DISPOSABLE RAZOR (1)","b":"20231110","e":"2028-11-09","q":10},{"c":"IMGS4.1","n":"Tongue Depressors, disposable","b":"","e":"-","q":200},{"c":"IMGS4.2","n":"REACTIF URINALYSIS TEST STRIPS 10 DETECTION [LS] (100)","b":"URS5020048","e":"2027-03-22","q":100},{"c":"IMGS4.2","n":"URINE TEST STRIPS MULTISTIX 10 (100)","b":"","e":"2027-12-31","q":100},{"c":"IMGS4.3","n":"Microscope Slides","b":"","e":"-","q":100},{"c":"IMGS4.4","n":"Stethoscope","b":"","e":"-","q":2},{"c":"IMGS4.5","n":"SPHYGMOMANOMETER, DIGITAL,FULLY AUTO [ROSSMAX] (1)","b":"241067","e":"2044-02-22","q":1},{"c":"IMGS4.6A","n":"THERMOMETER DIGITAL (1)","b":"","e":"2044-02-22","q":1},{"c":"IMGS4.6B","n":"THERMOMETER DIGITAL (1)","b":"","e":"2044-02-22","q":1},{"c":"IMGS4.7","n":"Thermometer, Hypothermic (sub-normal, low range), Digital Preferred","b":"","e":"-","q":3},{"c":"IMGS4.8","n":"Penlight, including blue cover","b":"","e":"-","q":1},{"c":"IMGS4.9","n":"Waterproof indelible marker","b":"","e":"-","q":1},{"c":"IMGS4.10","n":"Magnifying glass","b":"","e":"-","q":1},{"c":"IMGS4.11","n":"Temperature/Pulse/Respiratory Forms","b":"","e":"-","q":20},{"c":"IMGS4.12","n":"CARDS FOR TELEMEDICAL (10)","b":"","e":"-","q":10},{"c":"IMGS4.13","n":"Medical Log Book","b":"","e":"-","q":1},{"c":"IMGS4.14","n":"CONTROLLED DRUG RECORDING BOOK (1)","b":"","e":"2044-02-22","q":1},{"c":"IMGS4.15","n":"International Medical Guide For Ships (latest edition) IMGS3","b":"","e":"-","q":1},{"c":"DYN-001","n":"DENTAL SET (1)","b":"","e":"2028-02-29","q":2},{"c":"IMGS4.16A","n":"ANNEX A:SHIP MASTERS REPORT (10)","b":"","e":"2028-10-31","q":10},{"c":"IMGS4.16B","n":"ANNEX A: IDENTITY & NAVIGATION STATUS (10)","b":"","e":"2044-02-22","q":10},{"c":"IMGS4.16C","n":"ANNEX A: PATIENT HEALTH STATUS FORM (10)","b":"","e":"-","q":10},{"c":"IMGS4.16D","n":"ANNEX A: PRIMARY PHYSICIAN REPORT STATUS (10)","b":"","e":"-","q":10},{"c":"IMGS5.1/IMO35A","n":"Syringes, Luer Connection, Disposable [STERILE], 2ml","b":"","e":"2027-10-01","q":10},{"c":"IMGS5.1/IMO35A","n":"SYRINGE, DISPOSABLE 3ML WITHOUT NEEDLE (1)","b":"23760","e":"2028-11-30","q":50},{"c":"IMGS5.1/IMO35A","n":"SYRINGE DISPOSABLE 2ML (10)","b":"G24F020864","e":"2029-05-31","q":40},{"c":"IMGS5.2/IMO35B","n":"Syringes, Luer Connection, Disposable [STERILE], 5ml","b":"","e":"2027-07-01","q":50},{"c":"IMGS5.4","n":"Hypodermic Subcutaneous Needle, Luer Connection, Disposable [STERILE], 16x0.5mm/ 23-25G","b":"","e":"2027-04-01","q":20},{"c":"IMGS5.4","n":"Hypodermic Subcutaneous Needle, Luer Connection, Disposable [STERILE], 16x0.5mm/ 23-25G","b":"","e":"2027-07-01","q":10},{"c":"IMGS5.4","n":"INJECTION NEEDLE 25G 0.50X16MM (100)","b":"","e":"2031-03-31","q":100},{"c":"IMGS5.5/IMO29","n":"Hypodermic Intramuscular Needle, Luer Connection, Disposable [STERILE], 40x0.8mm/ 19-21G","b":"","e":"2027-08-01","q":10},{"c":"IMGS5.5/IMO29","n":"NEEDLE DISPOSABLE 22G (1)","b":"230305","e":"2028-02-28","q":50},{"c":"IMGS5.5/IMO29","n":"NEEDLE HYPODERMIC 21G X 1.5n (10)","b":"2407034","e":"2029-07-29","q":10},{"c":"IMGS5.5/IMO29","n":"INJECTION NEEDLE 21G 0.80X40MM (100)","b":"","e":"2031-02-28","q":100},{"c":"IMGS5.6","n":"NEEDLE, DISPOSABLE 19G (STERICAN/NIPRO) (1)","b":"221020","e":"2027-09-30","q":20},{"c":"IMGS5.7A/IMO27","n":"CANNULA IV 16G X 45MM GREY (10)","b":"3301522","e":"2027-10-31","q":10},{"c":"IMGS5.7B","n":"I V CANNULA WITH PORT 22G X 25MM (1)","b":"23N07G8251","e":"2028-12-01","q":10},{"c":"IMGS5.8/IMO28","n":"Intravenous/IV Giving Set, Luer-Lock Connection, 3-way valve/connection [STERILE],","b":"","e":"2027-02-01","q":7},{"c":"IMGS5.8/IMO28","n":"Intravenous/IV Giving Set, Luer-Lock Connection, 3-way valve/connection [STERILE],","b":"","e":"2027-07-01","q":6},{"c":"IMGS5.8/IMO28","n":"ADMINISTRATION INFUSION SET INTRAVENOUS 21G (5)","b":"","e":"2029-12-31","q":10},{"c":"IMGS5.9","n":"Tourniquet, blood taking type, for use with IV infusion cannula","b":"","e":"-","q":1},{"c":"IMGS5.10A","n":"Penile Sheath Set","b":"","e":"-","q":2},{"c":"IMGS5.11A","n":"CATHETER NELATON PLAST 12CH (1)","b":"24A02338","e":"2027-10-31","q":1},{"c":"IMGS5.11A","n":"CATHETER NELATON CH12 (5)","b":"","e":"2029-08-31","q":10},{"c":"IMGS5.11B","n":"CATHETER, URINARY, FOLEY FR16 (1)","b":"151123","e":"2028-11-14","q":2},{"c":"IMGS5.12","n":"Urine Collection Set (Bag & Tube)","b":"","e":"-","q":7},{"c":"IMGS6.1","n":"Eye Protection, Plastic Goggles, Safety Glasses, or Full-Face Mask","b":"","e":"-","q":2},{"c":"IMGS6.2","n":"Disposable Plastic Apron","b":"","e":"-","q":20},{"c":"IMGS6.3","n":"Kidney Dish, Plastic or Stainless Steel, 825ml","b":"","e":"-","q":1},{"c":"IMGS6.3","n":"BASIN: KIDNEY SMALL (1)","b":"","e":"2044-04-22","q":1},{"c":"IMGS6.4","n":"Dressing Towels, Plastic-Basked Absorbant [STERILE], 50x50cm (approx)","b":"","e":"-","q":10},{"c":"IMGS6.5","n":"Safety Box for Sharps Disposal","b":"","e":"-","q":1},{"c":"IMGS6.6","n":"Disposable Face Masks","b":"","e":"-","q":50},{"c":"IMGS6.7","n":"Tape Measure","b":"","e":"-","q":1},{"c":"IMGS6.8","n":"Waterproof Plastic Draw Sheet, 1m x 2m (approx)","b":"","e":"-","q":2},{"c":"IMGS6.9","n":"Bedpan (Plastic or Stainless Steel)","b":"","e":"-","q":2},{"c":"IMGS6.10","n":"HOT WATER BOTTLE (1)","b":"","e":"2050-01-01","q":1},{"c":"IMGS6.11","n":"Male Urine Bottle, Plastic","b":"","e":"-","q":1},{"c":"IMGS6.12","n":"Reusable Ice Bag or Cold/Hot Pack","b":"","e":"-","q":4},{"c":"IMGS6.13","n":"Aluminum  Foil Blanket","b":"","e":"-","q":5},{"c":"IMGS6.14","n":"CONDOMS (LUBRICATED LATEX) (12)","b":"M22249","e":"2029-08-31","q":12},{"c":"IMGS6.14","n":"CONDOMS LUBRICATED (36)","b":"","e":"2029-11-30","q":108},{"c":"IMGS6.15","n":"Plastic Wash Bottle, 250ml","b":"","e":"-","q":2},{"c":"IMGS6.16","n":"Plastic Bottle with screw top, 1L (1000ml)","b":"","e":"-","q":3},{"c":"IMGS6.17","n":"Dressing Tray, 300x300x30mm (approx)","b":"","e":"-","q":1},{"c":"IMGS6.18","n":"Basin/Lotion Wash Bowl (Plastic or Stainless Steel)","b":"","e":"-","q":3},{"c":"IMGS6.19","n":"Specimen Jars with lids and labels, 100ml (approx)","b":"","e":"-","q":10},{"c":"IMGS6.20A","n":"PLASTER OF PARIS 6CM X 2.7M (2)","b":"300643259","e":"","q":0},{"c":"IMGS6.20A","n":"PLASTER OF PARIS DRESSING 5CM X 2.7M [LS] (1)","b":"513","e":"2028-02-28","q":2},{"c":"IMGS6.20A","n":"PLASTER OF PARIS 5CMX3M (6)","b":"","e":"2029-05-31","q":12},{"c":"IMGS6.20B","n":"PLASTER OF PARIS 10CMX2.7M (6)","b":"","e":"2029-08-31","q":12},{"c":"IMGS6.21A","n":"STOCKINETTE COTTON 7.5CM X 2M (1)","b":"20231230","e":"2028-12-29","q":1},{"c":"IMGS6.21B","n":"STOCKINETTE COTTON 10CM X 2M (1)","b":"20231230","e":"2028-12-29","q":1},{"c":"IMGS6.22","n":"Cotton Wool Roll, 100g","b":"","e":"-","q":18},{"c":"IMGS6.23","n":"ALCOHOL SWABS 6.5X3CM (100)","b":"","e":"2031-02-28","q":200},{"c":"IMGS6.24","n":"Nail Brush","b":"","e":"-","q":1},{"c":"IMGS6.25","n":"Thermometer for Refrigerator","b":"","e":"-","q":1},{"c":"IMGS6.26","n":"Mortuary Transfer Bag","b":"","e":"-","q":2},{"c":"IMGS7.1","n":"Malleable Finger Splint, Small","b":"","e":"-","q":18},{"c":"IMGS7.2","n":"Malleable Forearm/Hand Splint, Medium","b":"","e":"-","q":2},{"c":"IMGS7.3","n":"Malleable Leg Splint, Large","b":"","e":"-","q":2},{"c":"IMGS7.4","n":"Stretcher, Suitable Type for Vessel, at least one of the following: Neil Robertson, Basket, Paraguard, Trelleborg, Scoop","b":"","e":"-","q":2},{"c":"IMGS7.5","n":"Neck Collar for Immobilization, Adjustable Adult Semi-Rigid (Ambu Perfit ACE TM, Stiffneck TM Select, etc. or SET OF 3 \"one size\" units (small, medium & large)","b":"","e":"-","q":3},{"c":"IMO-01","n":"AMOXICILLINE 500MG TAB/CAP (20)","b":"","e":"2028-10-31","q":40},{"c":"IMO-05","n":"Beclomethasone Inhaler, 50mcg/dose x 200 doses or Budenoside Inhaler, 200mcg/dose x 100 doses","b":"","e":"2027-07-01","q":2},{"c":"IMO-05","n":"BECLOMETHASON INHALER 50MCG 200 DOSES (1)","b":"","e":"2028-05-31","q":5},{"c":"IMO-07","n":"CALCIUM GLUCONATE GEL 40G (1)","b":"EGG2501","e":"2026-12-31","q":5},{"c":"IMO-07","n":"CALCIUM GLUCONATE 2% GEL 25G (1)","b":"","e":"2029-05-31","q":5},{"c":"IMO-08","n":"CALCIUM 1G EFFERVESCENT TAB (15)","b":"","e":"2028-07-31","q":30},{"c":"IMO-11","n":"PROMETHAZINE HCL SUPPOSITORIES 25MG (10)","b":"","e":"","q":0},{"c":"IMO-11","n":"DIAZEPAM RECTAL 4MG/ML-2.5ML (5)","b":"","e":"2028-05-31","q":5},{"c":"IMO-12","n":"ERYTHROMYCIN STEARATE TABS 250MG (100)","b":"Y20","e":"2028-10-01","q":60},{"c":"IMO-12","n":"ERYTHROMYCINE 500MG TAB (40)","b":"","e":"2028-10-31","q":80},{"c":"IMO-13","n":"Ethyl Alcohol (Ethanol) 99.5% *MUST BE FOR INTERNAL USE*, 500ml bottle","b":"","e":"2028-02-01","q":0},{"c":"IMO-13","n":"ALCOHOL (ETHANOL) WITH BOTTLE 500ML (1)","b":"","e":"2030-06-01","q":2},{"c":"IMO-13","n":"ALCOHOL CONSUMABLE 96% 500ML (1)","b":"","e":"2030-01-31","q":3},{"c":"IMO-16","n":"Metocloperamide, 5mg/ml  - 2ml Ampoule","b":"","e":"2027-07-01","q":0},{"c":"IMO-16","n":"METOCLOPRAMIDE INJ 5MG/ML 2ML (10)","b":"K18824002","e":"2027-07-31","q":30},{"c":"IMO-17","n":"METRONIDAZOLE 1G SUPP (10)","b":"240","e":"2027-01-31","q":10},{"c":"IMO-17","n":"METRONIDAZOL 1G SUPP (10)","b":"","e":"2029-08-31","q":10},{"c":"IMO-23","n":"GELATIN POLYSUCCINATE 4% 500ML (PLASMA EXPANDER) (1)","b":"24392351","e":"2027-08-31","q":3},{"c":"IMO-26A","n":"Guedel (Oropharyngeal) Airway, Size 2/Small","b":"","e":"-","q":2},{"c":"IMO-34A","n":"DOUCHE SET (RECTAL DRIP) (1)","b":"MLC527","e":"2044-02-22","q":1},{"c":"IMO-34B","n":"CATHETER,DISPOSABLE, NELATON FR18 (1)","b":"72023","e":"2028-06-30","q":6},{"c":"IMGS4.18","n":"QUANTIFICATION ADDENDUM:INT'L MEDICAL GUIDE FOR SHIPS, 2010","b":"","e":"-","q":1}],"extra":[{"c":"","n":"DEXTROMETHORPHAN COUGH SYRUP - 100ML","b":"","e":"2027-02-01","q":2},{"c":"","n":"AMYL NITRITE 0.17mg, 0.2ml AMPOULES","b":"","e":"2027-03-01","q":0},{"c":"","n":"METHYLPREDNISOLONE 40mg AMPOULES","b":"","e":"2027-03-01","q":6},{"c":"","n":"MEFLOQUINE 250mg TABLETS","b":"","e":"2027-04-01","q":6},{"c":"","n":"HYDROGEN PEROXIDE 3% 100ml SOLUTION","b":"","e":"2027-06-01","q":3},{"c":"","n":"AMYL NITRITE 0.17mg, 0.2ml AMPOULES","b":"","e":"2027-07-01","q":0},{"c":"","n":"ORAL REHYDRATION SOLUTION SACHETS ( 1 SACHET FOR 200 ml )","b":"","e":"2027-07-01","q":0},{"c":"","n":"CARBAMAZEPINE TAB \"ZEN\" 200MG - 100'S (Substitute for Phenobarbitone Tablets)","b":"","e":"2027-10-01","q":100},{"c":"","n":"HYDROXIDE OF MAGNESIUM 400mg TABLETS","b":"","e":"2027-11-01","q":96},{"c":"","n":"CHLORPHENIRAMINE INJECTION 25MG/ML","b":"","e":"2027-12-01","q":10},{"c":"","n":"LEVOMEPROMAZINE 25mg AMPOULE ( NOZINAN )","b":"","e":"2028-01-01","q":0},{"c":"","n":"PENICILLIN G 1.2G","b":"","e":"2028-01-01","q":20},{"c":"","n":"TRAMADOL CAPSULES \"MABRON\" 50MG 30 PC","b":"","e":"2028-02-01","q":300},{"c":"","n":"PREPARATION SACHETS( GLUCOSE 20gr, SODIUM CHLORIDE 3,5gr, SODIUM BICARBONATE2,5gr,POTASSIUM CHLORIDE 1,5gr )","b":"","e":"2028-03-01","q":15},{"c":"","n":"DIAZEPAM 5MG/1ML-2ML INJ AMP (5) - received extra, not in Med Scale (STORE IN SAFE)","b":"2521312","e":"2028-04-30","q":5},{"c":"","n":"BIOHAZARD BODY FLUID SPILL KIT - SINGLE APPLICATION (RELIANCE REF 717)","b":"9225","e":"2029-03-31","q":1}]};
+          const HAS = typeof Android !== 'undefined';
+          const KEY = 'medscale.v1';
+          const LOCS = ['Cabinet 1', 'Cabinet 2', 'Safe', 'Fridge', 'Hospital', 'Other'];
+          const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+          const $ = id => document.getElementById(id);
+          const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+          let S, view = { tab: 0, f: 'all', loc: '', limit: 60 };
+
+          /* ---------- state ---------- */
+          function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+          function fromSeed(d, ship) {
+            const items = d.items.map(i => ({ c: i.c, d: i.d, g: i.g, r: +i.r || 0 }));
+            const batches = d.batches.map(b => ({ id: uid(), c: b.c, n: b.n, b: b.b || '', e: b.e || '', q: +b.q || 0, loc: '', chk: 0, o: { e: b.e || '', q: +b.q || 0, b: b.b || '' } }));
+            d.extra.forEach(b => batches.push({ id: uid(), c: '', x: 1, n: b.n, b: b.b || '', e: b.e || '', q: +b.q || 0, loc: '', chk: 0, o: { e: b.e || '', q: +b.q || 0, b: b.b || '' } }));
+            items.forEach(i => { i.o0 = sumQ(batches, i.c); });
+            return { v: 1, ship: ship || 'CLEAN_PLANET', base: d.date, items, batches, count: Date.now(), loc: 'Cabinet 1', warn: 90, log: [] };
+          }
+          function sumQ(bs, c) { let s = 0; for (const b of bs) if (b.c === c && !b.x) s += b.q; return s; }
+          function load() {
+            try { const t = localStorage.getItem(KEY); if (t) { S = JSON.parse(t); return; } } catch (e) { }
+            S = fromSeed(SEED);
+            save();
+          }
+          function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Storage full – make a backup'); } }
+          function logIt(b, act, note) {
+            S.log.unshift({ t: Date.now(), c: b.c, n: b.n, e: b.e, q: b.q, a: act, note: note || '' });
+            if (S.log.length > 3000) S.log.length = 3000;
+          }
+
+          /* ---------- dates ---------- */
+          function today() { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
+          function dOf(iso) { const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(iso || ''); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; }
+          function isoOf(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+          function days(iso) { const d = dOf(iso); return d ? Math.round((d - today()) / 864e5) : null; }
+          function fmtD(iso) { const d = dOf(iso); return d ? d.getDate() + '-' + MON[d.getMonth()] + '-' + d.getFullYear() : (iso || ''); }
+          function fmtMY(iso) { const d = dOf(iso); return d ? String(d.getMonth() + 1).padStart(2, '0') + '/' + String(d.getFullYear()).slice(2) : '—'; }
+          function lastDay(y, m) { return new Date(y, m, 0).getDate(); }
+          /** Accepts 07/27, 07.2027, 7-2027, 31.07.2027, 31/07/27, 2027-07, 2027-07-31, Jul 2027, 31-Jul-2027, "-" . Month only = last day of month. */
+          function parseExp(s) {
+            s = String(s || '').trim();
+            if (!s) return '';
+            if (/^(-|n\/?a|none|no)$/i.test(s)) return '-';
+            const Y = y => { y = +y; return y < 100 ? 2000 + y : y; };
+            const ok = (y, m, d) => (m >= 1 && m <= 12 && y >= 2000 && y <= 2099 && d >= 1 && d <= lastDay(y, m)) ? isoOf(new Date(y, m - 1, d)) : null;
+            let m;
+            if ((m = /^(\d{4})[-./](\d{1,2})(?:[-./](\d{1,2}))?$/.exec(s))) return ok(+m[1], +m[2], m[3] ? +m[3] : lastDay(+m[1], +m[2]));
+            if ((m = /^(\d{1,2})[-./ ](\d{1,2})[-./ ](\d{2}|\d{4})$/.exec(s))) return ok(Y(m[3]), +m[2], +m[1]);
+            if ((m = /^(\d{1,2})[-./ ]?(\d{2}|\d{4})$/.exec(s))) { const y = Y(m[2]), mo = +m[1]; return ok(y, mo, lastDay(y, mo)); }
+            if ((m = /^(?:(\d{1,2})[-./ ]?)?([a-z]{3,4})[a-z]*[-./ ]?(\d{2}|\d{4})$/i.exec(s))) {
+              const mo = MON.findIndex(x => x.toLowerCase() === m[2].slice(0, 3).toLowerCase()) + 1;
+              if (!mo) return null; const y = Y(m[3]);
+              return ok(y, mo, m[1] ? +m[1] : lastDay(y, mo));
+            }
+            return null;
+          }
+          function expCls(iso) {
+            const n = days(iso);
+            if (n === null) return 'n';
+            if (n < 0) return 'x';
+            if (n <= S.warn) return 'w';
+            return 'g';
+          }
+          function expTxt(iso) { if (iso === '-') return 'no exp'; if (!iso) return '?'; const n = days(iso); return fmtMY(iso) + (n < 0 ? ' EXP' : ''); }
+
+          /* ---------- computed ---------- */
+          function itemOf(c) { return S.items.find(i => i.c === c); }
+          function batchesOf(c) { return S.batches.filter(b => b.c === c && !b.x).sort((a, b) => (a.e || '9').localeCompare(b.e || '9')); }
+          function onboard(c) { return sumQ(S.batches, c); }
+          function validQ(c, atIso) {
+            const lim = atIso || isoOf(today()); let s = 0;
+            for (const b of S.batches) if (b.c === c && !b.x && !(dOf(b.e) && b.e < lim)) s += b.q;
+            return s;
+          }
+          function isShort(i) { return validQ(i.c) < i.r; }
+          function changed(b) { return !b.o || b.o.e !== b.e || b.o.q !== b.q || b.o.b !== b.b; }
+
+          /* ---------- search ---------- */
+          function norm(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9а-яё.]+/g, ' ').trim(); }
+          function codeTokens(c) { return String(c || '').toUpperCase().split(/[\/ ,]+/).filter(Boolean); }
+          function codeScore(c, q) {
+            // q like "12", "imgs12", "imo 4", "2.18"
+            const m = /^(imgs|imo|i)?\s*-?\s*(\d+(?:\.\d+)?[a-z]?)$/i.exec(q.trim());
+            if (!m) return 0;
+            const pre = (m[1] || '').toUpperCase(), num = m[2].toUpperCase();
+            let best = 0;
+            for (const t of codeTokens(c)) {
+              const tm = /^([A-Z]+)-?0*(\d+(?:\.\d+)?[A-Z]?)$/.exec(t); if (!tm) continue;
+              if (pre && pre !== 'I' && tm[1] !== pre) continue;
+              const tn = tm[2], qn = num.replace(/^0+(?=\d)/, '');
+              if (tn === qn) best = Math.max(best, 100 - (tm[1] === 'IMGS' ? 0 : 1));
+              else if (tn.startsWith(qn)) best = Math.max(best, 50 - tn.length);
+            }
+            return best;
+          }
+          function textMatch(hay, words) { hay = ' ' + norm(hay); return words.every(w => hay.includes(' ' + w) || (w.length > 3 && hay.includes(w))); }
+          function search(q) {
+            q = q.trim();
+            const words = norm(q).split(' ').filter(Boolean);
+            const res = [];
+            for (const i of S.items) {
+              let sc = q ? codeScore(i.c, q) : 1;
+              if (!sc && words.length) {
+                const bs = batchesOf(i.c);
+                if (textMatch(i.d + ' ' + i.c, words) || bs.some(b => textMatch(b.n + ' ' + b.b, words))) sc = 10;
+              }
+              if (sc) res.push({ i, sc });
+            }
+            if (q) res.sort((a, b) => b.sc - a.sc);
+            return res.map(r => r.i);
+          }
+          function passFilter(b) {
+            const f = view.f;
+            if (view.loc && b.loc !== view.loc) return false;
+            if (f === 'todo') return b.chk < S.count;
+            if (f === 'exp') return expCls(b.e) === 'x';
+            if (f === 'soon') { const n = days(b.e); return n !== null && n >= 0 && n <= S.warn; }
+            if (f === 'chg') return changed(b);
+            return true;
+          }
+
+          /* ---------- render ---------- */
+          function render() {
+            $('ship').textContent = S.ship;
+            const all = S.batches, done = all.filter(b => b.chk >= S.count).length;
+            const pct = all.length ? Math.round(done * 100 / all.length) : 0;
+            $('prog').innerHTML = '<span>Checked ' + done + '/' + all.length + '</span><div class="bar"><i style="width:' + pct + '%"></i></div><span>' + pct + '%</span>';
+            $('qwrap').style.display = view.tab === 0 ? '' : 'none';
+            $('locs').style.display = $('flt').style.display = view.tab === 0 ? '' : 'none';
+            $('n0').classList.toggle('on', view.tab === 0); $('n1').classList.toggle('on', view.tab === 1);
+            if (view.tab === 1) return renderReports();
+            $('locs').innerHTML = '<span class="lbl">Checking in:</span>' + LOCS.map(l => '<button class="chip loc' + (S.loc === l ? ' on' : '') + '" data-setloc="' + esc(l) + '">' + esc(l) + '</button>').join('');
+            const cnt = f => all.filter(b => { const o = view.f; view.f = f; const r = passFilter(b); view.f = o; return r; }).length;
+            const F = [['all', 'All'], ['todo', 'Not checked'], ['exp', 'Expired'], ['soon', '≤' + S.warn + ' days'], ['short', 'Short'], ['chg', 'Changed']];
+            const shortN = S.items.filter(isShort).length;
+            $('flt').innerHTML = F.map(([k, t]) => '<button class="chip' + (view.f === k ? ' on' : '') + '" data-f="' + k + '">' + t + (k !== 'all' ? ' <b>' + (k === 'short' ? shortN : cnt(k)) + '</b>' : '') + '</button>').join('') +
+              '<button class="chip' + (view.loc ? ' on' : '') + '" data-locf="1">📍 ' + (view.loc || 'Any place') + '</button>';
+            renderList();
+          }
+          function renderList() {
+            const q = $('q').value;
+            let items = search(q);
+            const out = [];
+            let shown = 0;
+            for (const i of items) {
+              if (view.f === 'short' && !isShort(i)) continue;
+              const bs = batchesOf(i.c).filter(passFilter);
+              if (view.f !== 'all' && view.f !== 'short' && !bs.length) continue;
+              if (view.loc && !bs.length) continue;
+              if (shown++ >= view.limit) break;
+              out.push(itemHtml(i, bs));
+            }
+            // not in Med Scale
+            const words = norm(q).split(' ').filter(Boolean);
+            const xs = S.batches.filter(b => b.x && passFilter(b) && (!q.trim() || textMatch(b.n + ' ' + b.b, words)) && view.f !== 'short');
+            if (xs.length && shown < view.limit) out.push('<div class="item"><div class="ih"><span class="code">EXTRA</span><span class="d">Not in Med Scale (Medical Inventory Report)</span></div>' + xs.map(bHtml).join('') + '</div>');
+            if (!out.length) out.push('<div class="empty">Nothing found.<br><br>' + (q.trim() ? '<button class="more" data-newx="1">+ Add "' + esc(q) + '" as item not in Med Scale</button>' : '') + '</div>');
+            if (shown > view.limit) out.push('<button class="more" data-more="1">Show more</button>');
+            $('main').innerHTML = out.join('');
+          }
+          function itemHtml(i, bs) {
+            const ob = onboard(i.c), vq = validQ(i.c), short = vq < i.r;
+            return '<div class="item"><div class="ih" data-item="' + esc(i.c) + '"><span class="code">' + esc(i.c) + '</span><span class="d">' + esc(i.d) + '</span>' +
+              '<span class="cnt' + (short ? ' short' : '') + '">' + ob + ' / ' + i.r + '<span class="sub">' + (vq !== ob ? vq + ' valid' : 'onboard / req') + '</span></span></div>' +
+              bs.map(bHtml).join('') + '<button class="addb" data-add="' + esc(i.c) + '">+ add batch / box found</button></div>';
+          }
+          function bHtml(b) {
+            const ok = b.chk >= S.count;
+            return '<div class="b' + (ok ? ' ok' : '') + '" data-b="' + b.id + '"><span class="chk">' + (ok ? '✓' : '') + '</span>' +
+              '<span class="nm">' + esc(b.n) + (changed(b) ? '<span class="tagm">' + (b.o ? 'EDIT' : 'NEW') + '</span>' : '') +
+              '<div class="meta">' + (b.b ? 'Batch ' + esc(b.b) + ' · ' : '') + (b.loc ? '📍' + esc(b.loc) : 'no place') + '</div></span>' +
+              '<span class="exp ' + expCls(b.e) + '">' + expTxt(b.e) + '</span><span class="q">' + b.q + '</span></div>';
+          }
+
+          /* ---------- batch editor ---------- */
+          let ed = null;
+          function openBatch(id, fresh) {
+            const b = S.batches.find(x => x.id === id); if (!b) return;
+            ed = { id, fresh: !!fresh, e: b.e, q: b.q, b: b.b, loc: b.loc || S.loc, n: b.n };
+            const i = itemOf(b.c);
+            const lbl = b.x ? 'EXTRA' : b.c;
+            modal('<div class="big">' + esc(lbl) + '<small id="bigexp">' + (b.e && b.e !== '-' ? 'EXP ' + fmtMY(b.e) : '') + '</small></div>' +
+              '<div class="muted">' + esc(i ? i.d : 'Not in Med Scale') + '</div>' +
+              (b.x || fresh ? '<label class="f">Name on box</label><input class="t" id="en" value="' + esc(b.n) + '">' : '<div style="font-weight:600;margin-top:6px">' + esc(b.n) + '</div>') +
+              '<div class="row"><div><label class="f">Expiry (07/27, 31.07.2027)</label><input class="t" id="ee" inputmode="text" value="' + esc(b.e && b.e !== '-' ? fmtD(b.e) : b.e) + '"><div class="hint" id="eh"></div></div>' +
+              '<div><label class="f">Quantity (units)</label><div class="stepper"><button data-st="-1">−</button><input class="t" id="eq" inputmode="numeric" value="' + b.q + '"><button data-st="1">+</button></div></div></div>' +
+              '<label class="f">Batch number</label><input class="t" id="eb" value="' + esc(b.b) + '" autocapitalize="characters">' +
+              '<label class="f">Place</label><div class="chips">' + LOCS.map(l => '<button class="chip loc' + (ed.loc === l ? ' on' : '') + '" data-edloc="' + esc(l) + '">' + esc(l) + '</button>').join('') + '</div>' +
+              '<button class="btn ok" id="esave" style="margin-top:14px">✓ Correct</button>' +
+              '<div class="row"><button class="btn" data-use="1" style="text-align:center">− Used / dispensed</button><button class="btn" data-dup="1" style="text-align:center">+ Other expiry</button></div>' +
+              (b.o ? '<div class="muted">In last Med Scale report: exp ' + esc(b.o.e === '-' ? 'none' : fmtD(b.o.e) || '?') + ', qty ' + b.o.q + (b.chk ? ' · checked ' + new Date(b.chk).toLocaleDateString() : '') + '</div>' : '') +
+              '<button class="btn del" data-delb="1">Delete this line</button>');
+            edCheck();
+          }
+          function edCheck() {
+            if (!ed) return;
+            const b = S.batches.find(x => x.id === ed.id);
+            const ev = $('ee').value, pe = parseExp(ev), qv = $('eq').value.trim();
+            const qn = /^\d+$/.test(qv) ? +qv : NaN;
+            const h = $('eh');
+            if (pe === null) { h.className = 'hint bad'; h.textContent = 'Not a date'; }
+            else { h.className = 'hint good'; h.textContent = pe === '-' ? 'no expiry' : pe ? fmtD(pe) + (days(pe) < 0 ? ' – EXPIRED' : ' · ' + Math.round(days(pe) / 30.4) + ' mo left') : ''; }
+            $('bigexp').textContent = pe && pe !== '-' ? 'EXP ' + fmtMY(pe) : '';
+            const dirty = pe !== b.e || qn !== b.q || $('eb').value.trim() !== b.b || ($('en') && $('en').value.trim() !== b.n);
+            const bad = pe === null || isNaN(qn);
+            const s = $('esave'); s.disabled = bad; s.style.opacity = bad ? .5 : 1;
+            s.textContent = dirty || ed.fresh ? '💾 Save & mark checked' : '✓ Correct – matches';
+            s.style.background = dirty || ed.fresh ? 'var(--blue)' : ''; s.style.borderColor = dirty || ed.fresh ? 'var(--blue)' : '';
+          }
+          function edSave() {
+            const b = S.batches.find(x => x.id === ed.id);
+            const pe = parseExp($('ee').value), qn = +$('eq').value.trim();
+            if (pe === null || isNaN(qn)) return;
+            const nb = $('eb').value.trim(), nn = $('en') ? $('en').value.trim() || b.n : b.n;
+            const parts = [];
+            if (pe !== b.e) parts.push('exp ' + (fmtD(b.e) || '?') + '→' + (fmtD(pe) || '?'));
+            if (qn !== b.q) parts.push('qty ' + b.q + '→' + qn);
+            if (nb !== b.b) parts.push('batch ' + (b.b || '-') + '→' + (nb || '-'));
+            if (nn !== b.n) parts.push('name');
+            b.e = pe; b.q = qn; b.b = nb; b.n = nn; b.loc = ed.loc; b.chk = Date.now();
+            if (ed.fresh) logIt(b, 'added', 'new line, qty ' + qn);
+            else if (parts.length) logIt(b, 'corrected', parts.join(', '));
+            S.loc = ed.loc;
+            const msg = parts.length || ed.fresh ? 'Saved ✓' : 'Checked ✓';
+            save(); closeModal(); toast(msg);
+            renderKeep();
+          }
+          function newBatch(code, extra, name) {
+            const i = code ? itemOf(code) : null;
+            const tpl = code ? batchesOf(code).slice(-1)[0] : null;
+            const b = { id: uid(), c: code || '', n: name || (tpl ? tpl.n : i ? i.d : ''), b: '', e: '', q: 0, loc: S.loc, chk: 0 };
+            if (extra) b.x = 1;
+            S.batches.push(b);
+            openBatch(b.id, true);
+          }
+          function useDialog() {
+            const b = S.batches.find(x => x.id === ed.id);
+            modal('<h2>Used / dispensed</h2><div class="muted">' + esc((b.x ? 'EXTRA' : b.c) + ' · ' + b.n + ' · exp ' + fmtMY(b.e)) + '</div>' +
+              '<label class="f">How many units (now ' + b.q + ')</label><div class="stepper"><button data-ust="-1">−</button><input class="t" id="uq" inputmode="numeric" value="1"><button data-ust="1">+</button></div>' +
+              '<label class="f">Note (patient / reason / thrown away)</label><input class="t" id="un" placeholder="e.g. AB Ivanov, headache">' +
+              '<button class="btn pri" id="usave" style="margin-top:14px">Take out</button><button class="btn" onclick="openBatch(\'' + b.id + '\')" style="text-align:center">Back</button>');
+            $('usave').onclick = () => {
+              const n = +$('uq').value; if (!(n > 0)) return toast('Enter a number');
+              if (n > b.q) return toast('Only ' + b.q + ' onboard');
+              b.q -= n; logIt(b, 'used', n + ' units' + ($('un').value.trim() ? ' – ' + $('un').value.trim() : ''));
+              save(); closeModal(); toast('−' + n + ', left ' + b.q); renderKeep();
+            };
+          }
+          function delBatch() {
+            const b = S.batches.find(x => x.id === ed.id);
+            if (!confirmTwice('del' + b.id, 'Tap again to delete')) return;
+            S.batches = S.batches.filter(x => x !== b);
+            logIt(b, 'deleted', 'qty ' + b.q); save(); closeModal(); toast('Deleted'); renderKeep();
+          }
+          let armed = {};
+          function confirmTwice(k, msg) { if (armed[k] && Date.now() - armed[k] < 3000) { armed = {}; return true; } armed = { [k]: Date.now() }; toast(msg); return false; }
+          function renderKeep() { const y = window.scrollY; render(); window.scrollTo(0, y); }
+
+          /* ---------- reports view ---------- */
+          function renderReports() {
+            const bs = S.batches;
+            const exp = bs.filter(b => expCls(b.e) === 'x' && b.q > 0), soon = bs.filter(b => expCls(b.e) === 'w' && b.q > 0);
+            const short = S.items.filter(isShort), comp = S.items.length - short.length;
+            const nochk = bs.filter(b => b.chk < S.count).length, chg = bs.filter(changed).length;
+            const h = [];
+            h.push('<div class="stats"><div class="stat ' + (short.length ? 'r' : 'g') + '"><b>' + short.length + '</b><span>items short</span></div>' +
+              '<div class="stat ' + (exp.length ? 'r' : 'g') + '"><b>' + exp.length + '</b><span>expired lines</span></div>' +
+              '<div class="stat a"><b>' + soon.length + '</b><span>exp ≤' + S.warn + ' d</span></div></div>');
+            h.push('<div class="card"><h3>' + (short.length ? '⚠️ Not in compliance' : '✅ In compliance') + '</h3><div class="muted">' + comp + ' of ' + S.items.length + ' items have the required quantity (not counting expired). ' + nochk + ' lines not checked in this count, ' + chg + ' changed since the last Med Scale report (' + esc(S.base) + ').</div>' +
+              (short.length ? '<table class="sl">' + short.slice(0, 12).map(i => '<tr><td><b>' + esc(i.c) + '</b> ' + esc(i.d.slice(0, 60)) + '</td><td class="n">' + validQ(i.c) + '/' + i.r + '</td></tr>').join('') + '</table>' + (short.length > 12 ? '<div class="muted">… ' + (short.length - 12) + ' more – see Order list</div>' : '') : '') + '</div>');
+            h.push('<div class="card"><h3>Files</h3>' +
+              '<button class="btn pri" data-x="scale">📤 Med Scale Inventory Report (.xlsx)</button>' +
+              '<button class="btn" data-x="medical">Medical Inventory Report – not in Med Scale (.xlsx)</button>' +
+              '<button class="btn" data-x="order">Order list: what will be short by a date<small>Required − valid qty at that date (default 30 Apr 2027)</small></button>' +
+              '<button class="btn" data-x="import">📥 Load new report from Med Scale<small>.xlsx – places and checks are kept</small></button></div>');
+            h.push('<div class="card"><h3>Count</h3><div class="muted">Current count started ' + new Date(S.count).toLocaleString() + '.</div>' +
+              '<button class="btn" data-x="newcount">🔄 Start new count<small>All lines become “not checked”. Quantities stay.</small></button></div>');
+            h.push('<div class="card"><h3>Changes log</h3>' + (S.log.length ? S.log.slice(0, 25).map(l => '<div class="log"><b>' + esc(l.c || 'EXTRA') + '</b> ' + esc(l.a) + ': ' + esc(l.note) + '<div class="muted">' + new Date(l.t).toLocaleString() + ' · ' + esc(l.n.slice(0, 50)) + '</div></div>').join('') : '<div class="muted">No changes yet.</div>') + '</div>');
+            h.push('<div class="card"><h3>Settings & backup</h3>' +
+              '<label class="f">Ship name (in file names)</label><input class="t" id="sship" value="' + esc(S.ship) + '">' +
+              '<label class="f">Warn about expiry, days before</label><input class="t" id="swarn" inputmode="numeric" value="' + S.warn + '">' +
+              '<button class="btn" data-x="backup">💾 Backup all data (.json)<small>Keep a copy on PC – uninstalling the app deletes its data</small></button>' +
+              '<button class="btn" data-x="restore">Restore from backup</button>' +
+              '<button class="btn" data-x="update">Check for app updates <small id="ver"></small></button>' +
+              '<button class="btn" data-x="help">How to use</button></div>');
+            $('main').innerHTML = h.join('');
+            $('ver').textContent = myBuild() ? 'Build ' + myBuild() : 'Browser version';
+            $('sship').onchange = e => { S.ship = e.target.value.trim().replace(/[^\w\- ]/g, '').replace(/ /g, '_') || 'SHIP'; save(); render(); };
+            $('swarn').onchange = e => { const n = +e.target.value; if (n > 0 && n < 1000) { S.warn = n; save(); } };
+          }
+
+          /* ---------- xlsx writer (no library) ---------- */
+          const enc = new TextEncoder();
+          const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+          function crc32(u) { let c = -1; for (let i = 0; i < u.length; i++) c = CRC[(c ^ u[i]) & 255] ^ (c >>> 8); return (c ^ -1) >>> 0; }
+          function zip(files) {
+            const parts = [], cd = []; let off = 0;
+            for (const [name, str] of files) {
+              const data = enc.encode(str), nm = enc.encode(name), crc = crc32(data);
+              const h = new DataView(new ArrayBuffer(30));
+              h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, 0, true);
+              h.setUint16(10, 0, true); h.setUint16(12, 0x21, true); h.setUint32(14, crc, true); h.setUint32(18, data.length, true); h.setUint32(22, data.length, true);
+              h.setUint16(26, nm.length, true); h.setUint16(28, 0, true);
+              parts.push(new Uint8Array(h.buffer), nm, data);
+              const c = new DataView(new ArrayBuffer(46));
+              c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(10, 0, true);
+              c.setUint16(12, 0, true); c.setUint16(14, 0x21, true); c.setUint32(16, crc, true); c.setUint32(20, data.length, true); c.setUint32(24, data.length, true);
+              c.setUint16(28, nm.length, true); c.setUint32(42, off, true);
+              cd.push(new Uint8Array(c.buffer), nm);
+              off += 30 + nm.length + data.length;
+            }
+            const cdLen = cd.reduce((s, a) => s + a.length, 0);
+            const e = new DataView(new ArrayBuffer(22));
+            e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, cdLen, true); e.setUint32(16, off, true);
+            const all = parts.concat(cd, [new Uint8Array(e.buffer)]);
+            const out = new Uint8Array(all.reduce((s, a) => s + a.length, 0)); let p = 0;
+            for (const a of all) { out.set(a, p); p += a.length; }
+            return out;
+          }
+          const xe = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '');
+          function colL(i) { let s = ''; i++; while (i) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = (i - m - 1) / 26; } return s; }
+          /** sheets: [{name, widths:[..], rows:[{s:styleIdx, cells:[v | {v,s}]}]}]  styles: 0 normal,1 title,2 item,3 batch,4 changed,5 expired,6 bold */
+          function xlsx(sheets) {
+            const sx = sheets.map(sh => {
+              const rows = sh.rows.map((r, ri) => '<row r="' + (ri + 1) + '">' + r.cells.map((v, ci) => {
+                const o = v && typeof v === 'object' ? v : { v };
+                const st = o.s != null ? o.s : r.s || 0, ref = colL(ci) + (ri + 1);
+                if (o.v === null || o.v === undefined || o.v === '') return '<c r="' + ref + '" s="' + st + '"/>';
+                if (typeof o.v === 'number') return '<c r="' + ref + '" s="' + st + '"><v>' + o.v + '</v></c>';
+                return '<c r="' + ref + '" s="' + st + '" t="inlineStr"><is><t xml:space="preserve">' + xe(o.v) + '</t></is></c>';
+              }).join('') + '</row>').join('');
+              return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+                '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' +
+                '<cols>' + sh.widths.map((w, i) => '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>').join('') + '</cols>' +
+                '<sheetData>' + rows + '</sheetData>' + (sh.rows.length > 1 ? '<autoFilter ref="A1:' + colL(sh.widths.length - 1) + sh.rows.length + '"/>' : '') + '</worksheet>';
+            });
+            const fills = ['FFCED9E4', 'FFFCFCFC', 'FFC6EFCE', 'FFFFC7CE', 'FF7A7A7A'];
+            const styles = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+              '<fonts count="3"><font><sz val="10"/><name val="Arial"/></font><font><b/><sz val="10"/><name val="Arial"/></font><font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Arial"/></font></fonts>' +
+              '<fills count="7"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>' + fills.map(f => '<fill><patternFill patternType="solid"><fgColor rgb="' + f + '"/><bgColor indexed="64"/></patternFill></fill>').join('') + '</fills>' +
+              '<borders count="2"><border/><border><left style="thin"><color rgb="FFBFBFBF"/></left><right style="thin"><color rgb="FFBFBFBF"/></right><top style="thin"><color rgb="FFBFBFBF"/></top><bottom style="thin"><color rgb="FFBFBFBF"/></bottom></border></borders>' +
+              '<cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="7">' +
+              '<xf xfId="0" fontId="0" fillId="0" borderId="0"/>' +
+              '<xf xfId="0" fontId="2" fillId="6" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>' +
+              '<xf xfId="0" fontId="1" fillId="2" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>' +
+              '<xf xfId="0" fontId="0" fillId="3" borderId="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>' +
+              '<xf xfId="0" fontId="0" fillId="4" borderId="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>' +
+              '<xf xfId="0" fontId="0" fillId="5" borderId="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>' +
+              '<xf xfId="0" fontId="1" fillId="0" borderId="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>' +
+              '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+            const files = [
+              ['[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' + sx.map((_, i) => '<Override PartName="/xl/worksheets/sheet' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>').join('') + '</Types>'],
+              ['_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
+              ['xl/workbook.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>' + sheets.map((s, i) => '<sheet name="' + xe(s.name) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>').join('') + '</sheets>' +
+                '<definedNames>' + sheets.map((s, i) => s.rows.length > 1 ? '<definedName name="_xlnm._FilterDatabase" localSheetId="' + i + '" hidden="1">\'' + xe(s.name) + '\'!$A$1:$' + colL(s.widths.length - 1) + '$' + s.rows.length + '</definedName>' : '').join('') + '</definedNames></workbook>'],
+              ['xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + sx.map((_, i) => '<Relationship Id="rId' + (i + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>').join('') + '<Relationship Id="rIdS" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'],
+              ['xl/styles.xml', styles]
+            ];
+            sx.forEach((x, i) => files.push(['xl/worksheets/sheet' + (i + 1) + '.xml', x]));
+            return zip(files);
+          }
+          function stamp() { const d = today(); return d.getDate() + '-' + MON[d.getMonth()] + '-' + d.getFullYear(); }
+          function logSheet() {
+            return { name: 'Changes', widths: [18, 16, 50, 14, 12, 60], rows: [{ s: 1, cells: ['DATE', 'CODE', 'DESCRIPTION', 'ACTION', 'QTY NOW', 'DETAILS'] }].concat(
+              S.log.map(l => ({ s: 3, cells: [new Date(l.t).toLocaleString('en-GB'), l.c || 'EXTRA', l.n, l.a, l.q, l.note] }))) };
+          }
+          function exportScale() {
+            const rows = [{ s: 1, cells: ['SCALE CODE', 'DESCRIPTION', 'CATEGORY', 'BATCH NUMBER', 'EXPIRY DATE', 'QUANTITY REQUIRED', 'QUANTITY ONBOARD'] }];
+            for (const i of S.items) {
+              const ob = onboard(i.c);
+              rows.push({ s: 2, cells: [i.c, i.d, i.g, null, null, i.r, { v: ob, s: ob !== i.o0 ? 4 : 2 }] });
+              for (const b of batchesOf(i.c)) {
+                const ch = changed(b), ex = expCls(b.e) === 'x';
+                const st = k => (!b.o || b.o[k] !== b[k]) ? 4 : ex ? 5 : 3;
+                rows.push({ s: ch && !b.o ? 4 : 3, cells: [b.c, b.n, null, { v: b.b || null, s: st('b') }, { v: b.e === '-' ? '-' : b.e ? fmtD(b.e) : null, s: st('e') }, null, { v: b.q, s: st('q') }] });
+              }
+            }
+            const legend = { name: 'Legend', widths: [70], rows: [{ s: 1, cells: [S.ship + ' – Med Scale inventory ' + stamp()] }, { s: 4, cells: ['Green = changed or new since Med Scale report of ' + S.base] }, { s: 5, cells: ['Red = expired'] }, { s: 0, cells: ['Quantity onboard (item rows) = sum of its batch lines'] }] };
+            saveBytes(S.ship + '-ScaleInventoryReport-' + stamp() + '.xlsx', xlsx([{ name: 'Sheet1', widths: [16, 60, 40, 16, 14, 12, 12], rows }, logSheet(), legend]));
+          }
+          function exportMedical() {
+            const rows = [{ s: 1, cells: ['Batch Number', 'Description', 'Expiry Date', 'Quantity on Board'] }];
+            S.batches.filter(b => b.x).sort((a, b) => (a.e || '9').localeCompare(b.e || '9')).forEach(b => {
+              const st = changed(b) ? 4 : expCls(b.e) === 'x' ? 5 : 3;
+              rows.push({ s: st, cells: [b.b || '-', b.n, b.e === '-' ? '-' : fmtD(b.e), b.q] });
+            });
+            saveBytes(S.ship + '-MedicalInventoryReport-' + stamp() + '.xlsx', xlsx([{ name: 'Sheet1', widths: [14, 70, 14, 12], rows }]));
+          }
+          function orderDialog() {
+            modal('<h2>Order list</h2><div class="muted">Shows items where quantity that is still valid on that date is below Med Scale required.</div>' +
+              '<label class="f">Must last until</label><input class="t" id="od" value="30.04.2027"><div class="hint" id="odh"></div>' +
+              '<button class="btn pri" id="ogo">Make .xlsx</button><button class="btn" onclick="closeModal()" style="text-align:center">Cancel</button>');
+            const chk = () => { const p = parseExp($('od').value); $('odh').className = 'hint ' + (p && p !== '-' ? 'good' : 'bad'); $('odh').textContent = p && p !== '-' ? fmtD(p) : 'Not a date'; return p; };
+            $('od').oninput = chk; chk();
+            $('ogo').onclick = () => {
+              const at = chk(); if (!at || at === '-') return;
+              const rows = [{ s: 1, cells: ['SCALE CODE', 'DESCRIPTION', 'CATEGORY', 'REQUIRED', 'ONBOARD NOW', 'VALID ON ' + fmtD(at).toUpperCase(), 'TO ORDER', 'EXPIRING BEFORE THAT DATE'] }];
+              let n = 0;
+              for (const i of S.items) {
+                const v = validQ(i.c, at); if (v >= i.r) continue; n++;
+                const gone = batchesOf(i.c).filter(b => dOf(b.e) && b.e < at && b.q > 0).map(b => b.q + ' × exp ' + fmtD(b.e)).join('; ');
+                rows.push({ s: 3, cells: [i.c, i.d, i.g, i.r, onboard(i.c), v, { v: i.r - v, s: 6 }, gone] });
+              }
+              closeModal();
+              if (!n) return toast('Nothing to order until ' + fmtD(at) + ' ✓');
+              saveBytes(S.ship + '-OrderList-until-' + fmtD(at) + '.xlsx', xlsx([{ name: 'Order', widths: [16, 60, 34, 10, 12, 14, 10, 40], rows }]));
+            };
+          }
+
+          /* ---------- xlsx reader ---------- */
+          async function inflate(u) {
+            const ds = new DecompressionStream('deflate-raw');
+            const r = new Response(new Blob([u]).stream().pipeThrough(ds));
+            return new Uint8Array(await r.arrayBuffer());
+          }
+          async function unzip(buf) {
+            const u = new Uint8Array(buf), dv = new DataView(buf);
+            let e = u.length - 22; while (e >= 0 && dv.getUint32(e, true) !== 0x06054b50) e--;
+            if (e < 0) throw new Error('Not an .xlsx file');
+            const n = dv.getUint16(e + 10, true); let p = dv.getUint32(e + 16, true);
+            const out = {}, dec = new TextDecoder();
+            for (let k = 0; k < n; k++) {
+              const meth = dv.getUint16(p + 10, true), csz = dv.getUint32(p + 20, true), nl = dv.getUint16(p + 28, true), xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), lo = dv.getUint32(p + 42, true);
+              const name = dec.decode(u.subarray(p + 46, p + 46 + nl));
+              const ds = lo + 30 + dv.getUint16(lo + 26, true) + dv.getUint16(lo + 28, true);
+              const raw = u.subarray(ds, ds + csz);
+              if (/\.xml$|\.rels$/.test(name)) out[name] = dec.decode(meth === 8 ? await inflate(raw) : raw);
+              p += 46 + nl + xl + cl;
+            }
+            return out;
+          }
+          function serialToIso(n) { const d = new Date(Math.round((n - 25569) * 864e5)); return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') + '-' + String(d.getUTCDate()).padStart(2, '0'); }
+          async function readXlsx(buf) {
+            const f = await unzip(buf), P = new DOMParser();
+            const ss = f['xl/sharedStrings.xml'] ? [...P.parseFromString(f['xl/sharedStrings.xml'], 'application/xml').getElementsByTagName('si')].map(si => [...si.getElementsByTagName('t')].map(t => t.textContent).join('')) : [];
+            const wbx = P.parseFromString(f['xl/workbook.xml'] || '<x/>', 'application/xml');
+            const rid = (wbx.getElementsByTagName('sheet')[0] || { getAttribute: () => '' }).getAttribute('r:id');
+            let path = 'xl/worksheets/sheet1.xml';
+            const rels = f['xl/_rels/workbook.xml.rels'];
+            if (rels && rid) { const r = [...P.parseFromString(rels, 'application/xml').getElementsByTagName('Relationship')].find(x => x.getAttribute('Id') === rid); if (r) { const t = r.getAttribute('Target'); path = t.startsWith('/') ? t.slice(1) : 'xl/' + t.replace(/^\.\//, ''); } }
+            if (!f[path]) path = Object.keys(f).filter(k => /^xl\/worksheets\/sheet\d+\.xml$/.test(k)).sort()[0];
+            const doc = P.parseFromString(f[path], 'application/xml');
+            const rows = [];
+            for (const r of doc.getElementsByTagName('row')) {
+              const arr = [];
+              for (const c of r.getElementsByTagName('c')) {
+                const ref = c.getAttribute('r') || '', t = c.getAttribute('t');
+                const col = ref.replace(/\d+/g, '').split('').reduce((s, ch) => s * 26 + ch.charCodeAt(0) - 64, 0) - 1;
+                const vEl = c.getElementsByTagName('v')[0]; let v = null;
+                if (t === 's') v = ss[+vEl.textContent];
+                else if (t === 'inlineStr') v = [...c.getElementsByTagName('t')].map(x => x.textContent).join('');
+                else if (vEl) v = t === 'str' || t === 'e' || t === 'b' ? vEl.textContent : +vEl.textContent;
+                arr[col < 0 ? arr.length : col] = v;
+              }
+              rows[(+r.getAttribute('r') || rows.length + 1) - 1] = arr;
+            }
+            return rows.map(r => r || []);
+          }
+          function cellExp(v) { if (v == null || v === '') return ''; if (typeof v === 'number') return v > 20000 ? serialToIso(v) : String(v); const p = parseExp(v); return p === null ? String(v) : p; }
+          async function importFile(name, buf) {
+            if (/\.json$/i.test(name)) {
+              const d = JSON.parse(new TextDecoder().decode(buf));
+              if (!d || !d.items || !d.batches) throw new Error('Not a Med Scale backup');
+              if (!confirm('Replace ALL data in the app with this backup?')) return;
+              S = d; save(); render(); return toast('Backup restored ✓');
+            }
+            const rows = await readXlsx(buf);
+            const hdr = (rows[0] || []).map(x => String(x || '').trim().toUpperCase());
+            if (hdr[0] === 'SCALE CODE') {
+              const items = [], batches = [];
+              for (const r of rows.slice(1)) {
+                const [c, d, g, b, e, req, q] = r; if (c == null || c === '') continue;
+                if ((g != null && g !== '') || (req != null && req !== '')) items.push({ c: String(c).trim(), d: String(d || ''), g: String(g || ''), r: +req || 0 });
+                else batches.push({ c: String(c).trim(), n: String(d || ''), b: b == null ? '' : String(b), e: cellExp(e), q: +q || 0 });
+              }
+              if (!items.length) throw new Error('No items found');
+              if (!confirm('Load ' + items.length + ' items / ' + batches.length + ' lines from ' + name + '?\nMed Scale lines in the app will be replaced. Places, checks and the log are kept. "Not in Med Scale" list is kept.')) return;
+              const old = S.batches.filter(b => !b.x), keepX = S.batches.filter(b => b.x);
+              const nb = batches.map(b => {
+                const m = old.find(o => o.c === b.c && o.e === b.e && o.n === b.n) || old.find(o => o.c === b.c && o.e === b.e) || old.find(o => o.c === b.c);
+                return { id: uid(), c: b.c, n: b.n, b: b.b, e: b.e, q: b.q, loc: m ? m.loc : '', chk: m && m.e === b.e && m.q === b.q ? m.chk : 0, o: { e: b.e, q: b.q, b: b.b } };
+              });
+              items.forEach(i => { i.o0 = sumQ(nb, i.c); });
+              S.items = items; S.batches = nb.concat(keepX);
+              const m = /(\d{1,2}-[A-Za-z]{3,4}-\d{4})/.exec(name); S.base = m ? m[1] : stamp();
+              S.log.unshift({ t: Date.now(), c: '', n: name, e: '', q: '', a: 'imported', note: items.length + ' items, ' + batches.length + ' lines' });
+              save(); go(0); return toast('Loaded ✓ ' + items.length + ' items');
+            }
+            if (hdr[0] === 'BATCH NUMBER' && hdr[1] === 'DESCRIPTION') {
+              const xs = rows.slice(1).filter(r => r[1]).map(r => ({ b: r[0] == null || r[0] === '-' ? '' : String(r[0]), n: String(r[1]), e: cellExp(r[2]), q: +r[3] || 0 }));
+              if (!confirm('Replace "Not in Med Scale" list with ' + xs.length + ' lines from ' + name + '?')) return;
+              const old = S.batches.filter(b => b.x);
+              S.batches = S.batches.filter(b => !b.x).concat(xs.map(x => { const m = old.find(o => o.n === x.n && o.e === x.e); return { id: uid(), c: '', x: 1, n: x.n, b: x.b, e: x.e, q: x.q, loc: m ? m.loc : '', chk: m && m.q === x.q ? m.chk : 0, o: { e: x.e, q: x.q, b: x.b } }; }));
+              save(); go(0); return toast('Loaded ✓ ' + xs.length + ' lines');
+            }
+            throw new Error('Unknown file – expected Med Scale Inventory Report');
+          }
+
+          /* ---------- files: Android bridge or browser ---------- */
+          function b64(u) { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }
+          function unb64(s) { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u.buffer; }
+          function mimeOf(n) { return /\.json$/.test(n) ? 'application/json' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'; }
+          function saveBytes(name, u) {
+            name = name.replace(/[^\w.\- ]/g, '_');
+            if (HAS && Android.saveFile) { toast('Saving…'); Android.saveFile(name, mimeOf(name), b64(u)); return; }
+            const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([u], { type: mimeOf(name) })); a.download = name;
+            document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 3000);
+            toast('Downloaded ' + name);
+          }
+          window.onFileSaved = function (ok, shown) {
+            if (!ok) return toast('Not saved' + (shown ? ': ' + shown : ''));
+            modal('<h2>Saved ✓</h2><div class="muted">Download/MedScale/' + esc(shown) + '</div>' +
+              '<button class="btn pri" onclick="Android.shareFile()">Send (email, WhatsApp…)</button><button class="btn" onclick="Android.openFile()" style="text-align:center">Open</button><button class="btn" onclick="closeModal()" style="text-align:center">Close</button>');
+          };
+          function pickFile() {
+            if (HAS && Android.pickFile) return Android.pickFile();
+            $('filein').value = ''; $('filein').click();
+          }
+          window.onFilePicked = function (name, data) {
+            if (!data) return toast(name || 'No file');
+            importFile(name, unb64(data)).catch(e => toast('Cannot load: ' + e.message));
+          };
+          $('filein').onchange = e => { const f = e.target.files[0]; if (!f) return; f.arrayBuffer().then(b => importFile(f.name, b)).catch(er => toast('Cannot load: ' + er.message)); };
+
+          /* ---------- UI plumbing ---------- */
+          function modal(h) { $('modal').innerHTML = h; $('ov').classList.add('show'); $('modal').scrollTop = 0; }
+          function closeModal() { $('ov').classList.remove('show'); $('modal').innerHTML = ''; ed = null; }
+          function toast(t) { const el = $('toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('show'), 2200); }
+          function go(t) { view.tab = t; view.limit = 60; closeModal(); render(); window.scrollTo(0, 0); }
+          function help() {
+            modal('<h2>How to use</h2><div style="font-size:15px">' +
+              '<p><b>Counting a cabinet</b><br>1. Pick the place at the top (Cabinet 1…).<br>2. Take a box, type its IMGS number (<i>12</i>, <i>imo 4</i>) or the start of the name (<i>aspi</i>).<br>3. Tap the line with the same expiry. If box = screen → <b>✓ Correct</b>. If not → change expiry / qty → <b>Save</b>.<br>4. Write the big code and EXP on the box with a marker.<br>5. Found a box with another expiry → <b>+ Other expiry</b>.</p>' +
+              '<p><b>Not checked</b> filter shows what is still left when the cabinet is done – missing or in another place.</p>' +
+              '<p><b>Used a medicine</b> → open the line → <b>− Used</b>. Totals and compliance update by themselves.</p>' +
+              '<p><b>Reports</b> → Med Scale report .xlsx (same columns, changes in green), Order list until a date, load the new report when Med Scale sends it.</p>' +
+              '<p>Expiry formats: 07/27 · 07.2027 · 31.07.2027 · Jul 2027. Month only = last day of month.</p></div>' +
+              '<button class="btn pri" onclick="closeModal()">Got it</button>');
+            S.helpSeen = 1; save();
+          }
+
+          document.addEventListener('click', e => {
+            const t = e.target.closest('[data-b],[data-add],[data-item],[data-f],[data-setloc],[data-locf],[data-more],[data-newx],[data-edloc],[data-st],[data-ust],[data-use],[data-dup],[data-delb],[data-x],[data-pickloc],#esave');
+            if (!t) return;
+            const d = t.dataset;
+            if (t.id === 'esave') return edSave();
+            if (d.b) return openBatch(d.b);
+            if (d.add) return newBatch(d.add);
+            if (d.item) { const bs = batchesOf(d.item); if (bs.length === 1) openBatch(bs[0].id); else if (!bs.length) newBatch(d.item); return; }
+            if (d.f) { view.f = d.f; view.limit = 60; return render(); }
+            if (d.setloc) { S.loc = d.setloc; save(); return render(); }
+            if (d.locf) return modal('<h2>Show only place</h2><div class="chips">' + ['', ...LOCS, '(none)'].map(l => '<button class="chip' + (view.loc === (l === '(none)' ? '' : l) && l !== '(none)' ? ' on' : '') + '" data-pickloc="' + esc(l) + '">' + (l || 'Any place') + '</button>').join('') + '</div><div class="muted" style="margin-top:8px">“(none)” = lines not yet given a place.</div>');
+            if (d.pickloc !== undefined) { closeModal(); if (d.pickloc === '(none)') { view.loc = ''; return showNoPlace(); } view.loc = d.pickloc; return render(); }
+            if (d.more) { view.limit += 60; return renderKeep(); }
+            if (d.newx) return newBatch('', true, $('q').value.trim().toUpperCase());
+            if (d.edloc) { ed.loc = d.edloc; document.querySelectorAll('[data-edloc]').forEach(x => x.classList.toggle('on', x.dataset.edloc === ed.loc)); return; }
+            if (d.st) { const i = $('eq'); i.value = Math.max(0, (+i.value || 0) + +d.st); return edCheck(); }
+            if (d.ust) { const i = $('uq'); i.value = Math.max(1, (+i.value || 0) + +d.ust); return; }
+            if (d.use) return useDialog();
+            if (d.dup) { const b = S.batches.find(x => x.id === ed.id); closeModal(); return newBatch(b.c, !!b.x, b.n); }
+            if (d.delb) return delBatch();
+            if (d.x) {
+              const x = d.x;
+              if (x === 'scale') return exportScale();
+              if (x === 'medical') return exportMedical();
+              if (x === 'order') return orderDialog();
+              if (x === 'import' || x === 'restore') return pickFile();
+              if (x === 'backup') return saveBytes(S.ship + '-MedScale-backup-' + stamp() + '.json', enc.encode(JSON.stringify(S)));
+              if (x === 'newcount') { if (!confirmTwice('nc', 'Tap again to start a new count')) return; S.count = Date.now(); S.log.unshift({ t: Date.now(), c: '', n: '', e: '', q: '', a: 'new count', note: '' }); save(); toast('New count started'); return go(0); }
+              if (x === 'update') return checkUpdate(true);
+              if (x === 'help') return help();
+            }
+          });
+          function showNoPlace() {
+            const xs = S.batches.filter(b => !b.loc);
+            $('main').innerHTML = '<div class="card"><b>' + xs.length + ' lines without a place.</b> <button class="chip" onclick="render()">Back</button></div><div class="item">' + xs.slice(0, 200).map(b => bHtml(b).replace('<span class="nm">', '<span class="nm"><b>' + esc(b.x ? 'EXTRA' : b.c) + '</b> ')).join('') + '</div>';
+          }
+          document.addEventListener('input', e => {
+            if (e.target.id === 'q') { view.limit = 60; renderList(); window.scrollTo(0, 0); }
+            else if (['ee', 'eq', 'eb', 'en'].includes(e.target.id)) edCheck();
+          });
+          document.addEventListener('keydown', e => {
+            if (e.key === 'Enter' && e.target.id === 'q') { const f = document.querySelector('#main [data-b]'); const all = document.querySelectorAll('#main [data-b]'); if (all.length === 1) f.click(); e.target.blur(); }
+            if (e.key === 'Enter' && ['ee', 'eq', 'eb'].includes(e.target.id)) { e.preventDefault(); if (!$('esave').disabled) edSave(); }
+          });
+          $('qx').onclick = () => { $('q').value = ''; view.limit = 60; renderList(); $('q').focus(); };
+
+          /* ---------- self-update (same as Maintenance Camera) ---------- */
+          let upd = { latest: 0, busy: false, lastCheck: 0 };
+          function myBuild() { try { return HAS && Android.appVersion ? +Android.appVersion() : 0; } catch (e) { return 0; } }
+          function checkUpdate(manual) {
+            if (!HAS || !Android.checkUpdate) { if (manual) toast('Updates work only in the Android app'); return; }
+            upd.lastCheck = Date.now();
+            if (manual) toast('Checking…');
+            Android.checkUpdate(!!manual);
+          }
+          window.onUpdateInfo = function (latest, mine, manual) {
+            if (latest > mine) {
+              upd.latest = latest;
+              if (!upd.busy) { $('updt').textContent = 'New version available (build ' + latest + ')'; $('updb').disabled = false; }
+              $('upd').classList.add('show');
+            } else if (manual) toast(latest ? 'You have the latest version (build ' + mine + ')' : 'No internet – cannot check now');
+          };
+          function doUpdate() {
+            if (!upd.latest || upd.busy) return;
+            upd.busy = true; $('updb').disabled = true; $('updt').textContent = 'Downloading… 0%';
+            Android.installUpdate(String(upd.latest));
+          }
+          window.onUpdateProgress = function (p) {
+            upd.busy = true; $('updb').disabled = true; $('upd').classList.add('show');
+            $('updt').textContent = p >= 100 ? 'Tap "Update" in the Android window' : 'Downloading… ' + p + '%';
+            if (p >= 100) setTimeout(() => { upd.busy = false; $('updb').disabled = false; $('updt').textContent = 'New version available (build ' + upd.latest + ')'; }, 15000);
+          };
+          window.onUpdateFailed = function (msg) {
+            upd.busy = false; $('updb').disabled = false;
+            $('updt').textContent = 'New version available (build ' + upd.latest + ')';
+            toast('Update failed' + (msg ? ': ' + msg : ''));
+          };
+          window.onResumeApp = function () { if (Date.now() - upd.lastCheck > 3600e3) checkUpdate(false); };
+          window.handleBack = function () {
+            if ($('ov').classList.contains('show')) { closeModal(); return true; }
+            if (view.tab !== 0) { go(0); return true; }
+            if ($('q').value) { $('q').value = ''; renderList(); return true; }
+            if (view.f !== 'all' || view.loc) { view.f = 'all'; view.loc = ''; render(); return true; }
+            return false;
+          };
+
+          load(); render();
+          if (!S.helpSeen) help();
+          (function () {
+            const b = myBuild();
+            if (b && S.lastBuild && b > S.lastBuild) setTimeout(() => toast('Updated to build ' + b + ' ✓'), 600);
+            if (b) { S.lastBuild = b; save(); }
+            checkUpdate(false);
+          })();
+          </script>
+          </body>
+          </html>
+
+          EOF_INDEX_HTML
+          cat > app/src/main/java/com/ship/medscale/ApkProvider.java <<'EOF_APKPROVIDER'
+          package com.ship.medscale;
+
+          import android.content.ContentProvider;
+          import android.content.ContentValues;
+          import android.database.Cursor;
+          import android.database.MatrixCursor;
+          import android.net.Uri;
+          import android.os.ParcelFileDescriptor;
+          import android.provider.OpenableColumns;
+
+          import java.io.File;
+          import java.io.FileNotFoundException;
+
+          /**
+           * Gives Android's own installer read access to the downloaded, already verified update APK.
+           * Not exported: only an app we explicitly grant a URI to (the system installer) can read it.
+           */
+          public class ApkProvider extends ContentProvider {
+              static final String MIME = "application/vnd.android.package-archive";
+
+              static Uri uriFor(android.content.Context c) {
+                  return Uri.parse("content://" + c.getPackageName() + ".apkprovider/update.apk");
+              }
+
+              File file() { return Updater.apkFile(getContext()); }
+
+              @Override public boolean onCreate() { return true; }
+
+              @Override public String getType(Uri uri) { return MIME; }
+
+              @Override
+              public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
+                  if (!"update.apk".equals(uri.getLastPathSegment()) || !"r".equals(mode)) throw new FileNotFoundException();
+                  File f = file();
+                  if (!f.isFile()) throw new FileNotFoundException();
+                  return ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY);
+              }
+
+              @Override
+              public Cursor query(Uri uri, String[] projection, String selection, String[] args, String sort) {
+                  MatrixCursor c = new MatrixCursor(new String[]{OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE});
+                  File f = file();
+                  if (f.isFile()) c.addRow(new Object[]{"update.apk", f.length()});
+                  return c;
+              }
+
+              @Override public Uri insert(Uri uri, ContentValues v) { return null; }
+              @Override public int delete(Uri uri, String s, String[] a) { return 0; }
+              @Override public int update(Uri uri, ContentValues v, String s, String[] a) { return 0; }
+          }
+          EOF_APKPROVIDER
+          cat > app/src/main/java/com/ship/medscale/MainActivity.java <<'EOF_MAINACTIVITY'
+          package com.ship.medscale;
+
+          import android.app.Activity;
+          import android.content.ContentValues;
+          import android.content.Intent;
+          import android.database.Cursor;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.os.Handler;
+          import android.os.Looper;
+          import android.provider.MediaStore;
+          import android.provider.OpenableColumns;
+          import android.util.Base64;
+          import android.webkit.JavascriptInterface;
+          import android.webkit.WebChromeClient;
+          import android.webkit.WebResourceRequest;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+
+          import org.json.JSONObject;
+
+          import java.io.ByteArrayOutputStream;
+          import java.io.InputStream;
+          import java.io.OutputStream;
+          import java.util.concurrent.ExecutorService;
+          import java.util.concurrent.Executors;
+
+          public class MainActivity extends Activity {
+              static final int REQ_PICK = 1;
+              static final int MAX_IMPORT = 20 * 1024 * 1024;
+
+              WebView web;
+              final Handler ui = new Handler(Looper.getMainLooper());
+              final ExecutorService pool = Executors.newFixedThreadPool(2);
+              Updater updater;
+              volatile Uri lastFile;
+              volatile String lastMime = "application/octet-stream";
+
+              @Override
+              protected void onCreate(Bundle saved) {
+                  super.onCreate(saved);
+                  getWindow().setStatusBarColor(0xFF14202E);
+                  web = new WebView(this);
+                  WebSettings s = web.getSettings();
+                  s.setJavaScriptEnabled(true);
+                  s.setDomStorageEnabled(true);
+                  // Protection: the page is local only. No file/content access, no navigation to other pages.
+                  s.setAllowFileAccess(false);
+                  s.setAllowContentAccess(false);
+                  web.setWebViewClient(new WebViewClient() {
+                      @Override
+                      public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                          return !r.getUrl().toString().startsWith("file:///android_asset/");
+                      }
+                  });
+                  web.setWebChromeClient(new WebChromeClient());
+                  updater = new Updater(this, "MedScale.apk", this::js, pool);
+                  web.addJavascriptInterface(new Bridge(), "Android");
+                  web.loadUrl("file:///android_asset/index.html");
+                  setContentView(web);
+              }
+
+              @Override
+              protected void onResume() {
+                  super.onResume();
+                  js("window.onResumeApp&&onResumeApp()");
+                  updater.onResume();
+              }
+
+              @Override
+              protected void onPause() {
+                  updater.onPause();
+                  super.onPause();
+              }
+
+              @Override
+              public void onBackPressed() {
+                  web.evaluateJavascript("window.handleBack?handleBack():false", v -> {
+                      if (!"true".equals(v)) finish();
+                  });
+              }
+
+              void js(final String code) {
+                  ui.post(() -> { if (web != null) web.evaluateJavascript(code, null); });
+              }
+
+              static String q(String s) { return JSONObject.quote(s == null ? "" : s); }
+
+              /** Saves bytes from the page to Download/MedScale/ (visible in Files, USB, email apps). */
+              void saveFile(String name, String mime, String b64) {
+                  Uri out = null;
+                  try {
+                      String clean = name == null ? "file" : name.replaceAll("[^\\w.\\- ]", "_");
+                      if (clean.length() > 120) clean = clean.substring(0, 120);
+                      byte[] data = Base64.decode(b64, Base64.DEFAULT);
+                      ContentValues v = new ContentValues();
+                      v.put(MediaStore.MediaColumns.DISPLAY_NAME, clean);
+                      v.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+                      v.put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/MedScale/");
+                      out = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+                      if (out == null) throw new Exception("Cannot create file");
+                      try (OutputStream os = getContentResolver().openOutputStream(out)) {
+                          if (os == null) throw new Exception("Cannot write file");
+                          os.write(data);
+                      }
+                      String shown = clean;
+                      try (Cursor c = getContentResolver().query(out, new String[]{MediaStore.MediaColumns.DISPLAY_NAME}, null, null, null)) {
+                          if (c != null && c.moveToFirst() && c.getString(0) != null) shown = c.getString(0);
+                      } catch (Exception ignored) { }
+                      lastFile = out;
+                      lastMime = mime;
+                      js("window.onFileSaved&&onFileSaved(true," + q(shown) + ")");
+                  } catch (Throwable e) {
+                      if (out != null) try { getContentResolver().delete(out, null, null); } catch (Exception ignored) { }
+                      js("window.onFileSaved&&onFileSaved(false," + q(e.getMessage()) + ")");
+                  }
+              }
+
+              @Override
+              protected void onActivityResult(int req, int res, Intent data) {
+                  super.onActivityResult(req, res, data);
+                  if (req != REQ_PICK) return;
+                  if (res != RESULT_OK || data == null || data.getData() == null) return;
+                  final Uri u = data.getData();
+                  pool.execute(() -> {
+                      try {
+                          String name = "file";
+                          try (Cursor c = getContentResolver().query(u, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                              if (c != null && c.moveToFirst() && c.getString(0) != null) name = c.getString(0);
+                          }
+                          ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                          try (InputStream in = getContentResolver().openInputStream(u)) {
+                              if (in == null) throw new Exception("Cannot read file");
+                              byte[] buf = new byte[65536];
+                              int r;
+                              while ((r = in.read(buf)) > 0) {
+                                  bo.write(buf, 0, r);
+                                  if (bo.size() > MAX_IMPORT) throw new Exception("File too large");
+                              }
+                          }
+                          String b64 = Base64.encodeToString(bo.toByteArray(), Base64.NO_WRAP);
+                          js("window.onFilePicked&&onFilePicked(" + q(name) + "," + q(b64) + ")");
+                      } catch (Exception e) {
+                          js("window.onFilePicked&&onFilePicked(" + q("Cannot read: " + e.getMessage()) + ",'')");
+                      }
+                  });
+              }
+
+              class Bridge {
+                  @JavascriptInterface
+                  public void saveFile(final String name, final String mime, final String b64) {
+                      pool.execute(() -> MainActivity.this.saveFile(name, mime, b64));
+                  }
+
+                  @JavascriptInterface
+                  public void shareFile() {
+                      ui.post(() -> {
+                          if (lastFile == null) return;
+                          try {
+                              Intent i = new Intent(Intent.ACTION_SEND);
+                              i.setType(lastMime);
+                              i.putExtra(Intent.EXTRA_STREAM, lastFile);
+                              i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                              startActivity(Intent.createChooser(i, "Send file"));
+                          } catch (Exception e) { js("toast('No app to send the file')"); }
+                      });
+                  }
+
+                  @JavascriptInterface
+                  public void openFile() {
+                      ui.post(() -> {
+                          if (lastFile == null) return;
+                          try {
+                              Intent i = new Intent(Intent.ACTION_VIEW);
+                              i.setDataAndType(lastFile, lastMime);
+                              i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                              startActivity(i);
+                          } catch (Exception e) { js("toast('No app to open this file – use Send')"); }
+                      });
+                  }
+
+                  @JavascriptInterface
+                  public void pickFile() {
+                      ui.post(() -> {
+                          try {
+                              Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                              i.addCategory(Intent.CATEGORY_OPENABLE);
+                              i.setType("*/*");
+                              i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                                  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                  "application/json", "application/octet-stream"});
+                              startActivityForResult(i, REQ_PICK);
+                          } catch (Exception e) { js("toast('No file picker on this phone')"); }
+                      });
+                  }
+
+                  @JavascriptInterface
+                  public String appVersion() { return String.valueOf(updater.myVersion()); }
+
+                  @JavascriptInterface
+                  public void checkUpdate(final boolean manual) { updater.check(manual); }
+
+                  @JavascriptInterface
+                  public void installUpdate(final String n) { updater.install(n); }
+              }
+          }
+
+          EOF_MAINACTIVITY
+          cat > app/src/main/java/com/ship/medscale/Updater.java <<'EOF_UPDATER'
+          package com.ship.medscale;
+
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.content.pm.PackageInfo;
+          import android.content.pm.PackageManager;
+          import android.content.pm.Signature;
+          import android.content.pm.SigningInfo;
+          import android.net.Uri;
+          import android.provider.Settings;
+
+          import org.json.JSONObject;
+
+          import java.io.ByteArrayOutputStream;
+          import java.io.File;
+          import java.io.FileOutputStream;
+          import java.io.InputStream;
+          import java.io.OutputStream;
+          import java.net.HttpURLConnection;
+          import java.net.URL;
+          import java.security.MessageDigest;
+          import java.util.Arrays;
+          import java.util.Locale;
+          import java.util.concurrent.Executor;
+          import java.util.regex.Matcher;
+          import java.util.regex.Pattern;
+
+          /**
+           * Self-update from GitHub Releases, with safety checks.
+           * Before Android's installer is opened, the downloaded APK must:
+           *  1) come over HTTPS from github.com / githubusercontent.com only;
+           *  2) match the SHA-256 checksum published next to it in the Release;
+           *  3) be this same app (same package name), newer than the installed one,
+           *     and signed with the same key as the installed app.
+           * Then the APK is handed to Android's own installer (system "Update" window).
+           * Android 17 blocks apps from installing their own update directly
+           * ("Self update is blocked by unknown source package"), the system installer is allowed.
+           * Android checks the signature again itself, so a fake APK can never replace this app.
+           */
+          final class Updater {
+              interface Js { void js(String code); }
+
+              static final long MAX_APK = 150L * 1024 * 1024;
+              static final Pattern REPO = Pattern.compile("^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$");
+              static final Pattern TAG = Pattern.compile("^build-(\\d{1,9})$");
+              static final Pattern SHA = Pattern.compile("\\b([0-9a-f]{64})\\b");
+
+              final Activity a;
+              final String apkName;
+              final Js ui;
+              final Executor pool;
+              String waitingForPermission;
+
+              Updater(Activity a, String apkName, Js ui, Executor pool) {
+                  this.a = a; this.apkName = apkName; this.ui = ui; this.pool = pool;
+              }
+
+              /* ---------- lifecycle: call from the activity ---------- */
+              void onResume() {
+                  if (waitingForPermission != null && a.getPackageManager().canRequestPackageInstalls()) {
+                      final String n = waitingForPermission;
+                      waitingForPermission = null;
+                      pool.execute(() -> downloadAndInstall(n));
+                  }
+              }
+
+              void onPause() { }
+
+              static File apkFile(android.content.Context c) {
+                  File d = new File(c.getCacheDir(), "updates");
+                  //noinspection ResultOfMethodCallIgnored
+                  d.mkdirs();
+                  return new File(d, "update.apk");
+              }
+
+              /** Opens Android's installer window for the verified APK. */
+              void openSystemInstaller() {
+                  a.runOnUiThread(() -> {
+                      try {
+                          Intent i = new Intent(Intent.ACTION_VIEW);
+                          i.setDataAndType(ApkProvider.uriFor(a), ApkProvider.MIME);
+                          i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                          a.startActivity(i);
+                      } catch (Exception e) {
+                          fail("Cannot open Android installer");
+                      }
+                  });
+              }
+
+              /* ---------- info ---------- */
+              String repo() {
+                  String r = a.getString(R.string.gh_repo).trim();
+                  return REPO.matcher(r).matches() ? r : "";
+              }
+
+              long myVersion() {
+                  try { return a.getPackageManager().getPackageInfo(a.getPackageName(), 0).getLongVersionCode(); }
+                  catch (Exception e) { return 0; }
+              }
+
+              /** Background: asks GitHub for the newest build, answers onUpdateInfo(latest, mine, manual). latest = 0 means unknown / no internet. */
+              void check(final boolean manual) {
+                  pool.execute(() -> {
+                      long latest = 0;
+                      try {
+                          String r = repo();
+                          if (!r.isEmpty()) {
+                              HttpURLConnection c = open("https://api.github.com/repos/" + r + "/releases/latest", 8000);
+                              c.setRequestProperty("Accept", "application/vnd.github+json");
+                              if (c.getResponseCode() == 200) {
+                                  checkHost(c);
+                                  JSONObject j = new JSONObject(readAll(c.getInputStream(), 1 << 20));
+                                  Matcher m = TAG.matcher(j.optString("tag_name", ""));
+                                  if (m.matches()) latest = Long.parseLong(m.group(1));
+                              }
+                              c.disconnect();
+                          }
+                      } catch (Exception ignored) { }
+                      ui.js("window.onUpdateInfo&&onUpdateInfo(" + latest + "," + myVersion() + "," + manual + ")");
+                  });
+              }
+
+              /** UI thread or any: start installing build n (asks for "Install unknown apps" first if needed). */
+              void install(final String n) {
+                  a.runOnUiThread(() -> {
+                      if (!a.getPackageManager().canRequestPackageInstalls()) {
+                          waitingForPermission = n;
+                          CharSequence name = a.getApplicationInfo().loadLabel(a.getPackageManager());
+                          ui.js("window.toast&&toast(" + JSONObject.quote("Allow \"Install unknown apps\" for " + name + ", then press Back") + ")");
+                          try {
+                              a.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + a.getPackageName())));
+                          } catch (Exception e) {
+                              waitingForPermission = null;
+                              fail("Cannot open settings");
+                          }
+                          return;
+                      }
+                      pool.execute(() -> downloadAndInstall(n));
+                  });
+              }
+
+              void fail(String msg) {
+                  ui.js("window.onUpdateFailed&&onUpdateFailed(" + JSONObject.quote(msg == null ? "" : msg) + ")");
+              }
+
+              void progress(int pct) {
+                  ui.js("window.onUpdateProgress&&onUpdateProgress(" + pct + ")");
+              }
+
+              /* ---------- download, verify, install ---------- */
+              void downloadAndInstall(String n) {
+                  File f = apkFile(a);
+                  //noinspection ResultOfMethodCallIgnored
+                  f.delete();
+                  boolean ok = false;
+                  try {
+                      String r = repo();
+                      if (r.isEmpty()) throw new Exception("Repository name missing in this build");
+                      String num = n == null ? "" : n.replaceAll("[^0-9]", "");
+                      if (num.isEmpty() || num.length() > 9) throw new Exception("Bad version number");
+                      if (Long.parseLong(num) <= myVersion()) throw new Exception("Already up to date");
+                      String base = "https://github.com/" + r + "/releases/download/build-" + num + "/";
+
+                      String expected = fetchChecksum(base + apkName + ".sha256");
+
+                      MessageDigest md = MessageDigest.getInstance("SHA-256");
+                      HttpURLConnection c = open(base + apkName, 30000);
+                      int code = c.getResponseCode();
+                      if (code != 200) throw new Exception("Download failed (HTTP " + code + ")");
+                      checkHost(c);
+                      long total = c.getContentLengthLong();
+                      if (total > MAX_APK) throw new Exception("File too large");
+                      long done = 0;
+                      try (InputStream in = c.getInputStream(); OutputStream out = new FileOutputStream(f)) {
+                          byte[] buf = new byte[65536];
+                          int rd, last = -1;
+                          while ((rd = in.read(buf)) > 0) {
+                              done += rd;
+                              if (done > MAX_APK) throw new Exception("File too large");
+                              md.update(buf, 0, rd);
+                              out.write(buf, 0, rd);
+                              if (total > 0) {
+                                  int pct = (int) (done * 95 / total);
+                                  if (pct != last) { last = pct; progress(pct); }
+                              }
+                          }
+                      }
+                      c.disconnect();
+                      if (total > 0 && done != total) throw new Exception("Download interrupted, try again");
+                      if (!hex(md.digest()).equals(expected)) throw new Exception("Checksum mismatch: file damaged, try again");
+
+                      verifyApk(f);
+
+                      ok = true;
+                      openSystemInstaller();
+                      progress(100);
+                  } catch (Exception e) {
+                      String m = e.getMessage();
+                      fail(m == null || m.isEmpty() ? e.getClass().getSimpleName() : m);
+                  } finally {
+                      //noinspection ResultOfMethodCallIgnored
+                      if (!ok) f.delete();
+                  }
+              }
+
+              /** The APK must be this app, newer than the installed one, and signed with the same key. */
+              void verifyApk(File f) throws Exception {
+                  PackageManager pm = a.getPackageManager();
+                  PackageInfo p = pm.getPackageArchiveInfo(f.getPath(), PackageManager.GET_SIGNING_CERTIFICATES);
+                  if (p == null) throw new Exception("Downloaded file is not a valid app");
+                  if (!a.getPackageName().equals(p.packageName)) throw new Exception("Wrong app in the update, refused");
+                  if (p.getLongVersionCode() <= myVersion()) throw new Exception("Update is not newer than the installed app");
+                  Signature[] theirs = signers(p.signingInfo);
+                  Signature[] mine = signers(pm.getPackageInfo(a.getPackageName(), PackageManager.GET_SIGNING_CERTIFICATES).signingInfo);
+                  // If Android could not read the certificates here, its installer still enforces the same rule.
+                  if (theirs != null && mine != null && !sameSigner(mine, theirs))
+                      throw new Exception("Update is signed with a different key, refused");
+              }
+
+              static Signature[] signers(SigningInfo si) {
+                  if (si == null) return null;
+                  Signature[] s = si.hasMultipleSigners() ? si.getApkContentsSigners() : si.getSigningCertificateHistory();
+                  return s == null || s.length == 0 ? null : s;
+              }
+
+              static boolean sameSigner(Signature[] mine, Signature[] theirs) {
+                  for (Signature x : mine)
+                      for (Signature y : theirs)
+                          if (Arrays.equals(x.toByteArray(), y.toByteArray())) return true;
+                  return false;
+              }
+
+              String fetchChecksum(String url) throws Exception {
+                  HttpURLConnection c = open(url, 15000);
+                  int code = c.getResponseCode();
+                  if (code != 200) throw new Exception("No checksum in this Release (HTTP " + code + ")");
+                  checkHost(c);
+                  Matcher m = SHA.matcher(readAll(c.getInputStream(), 4096).toLowerCase(Locale.ROOT));
+                  c.disconnect();
+                  if (!m.find()) throw new Exception("Bad checksum file in Release");
+                  return m.group(1);
+              }
+
+              static HttpURLConnection open(String url, int readTimeout) throws Exception {
+                  HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+                  c.setInstanceFollowRedirects(true);
+                  c.setConnectTimeout(15000);
+                  c.setReadTimeout(readTimeout);
+                  c.setUseCaches(false);
+                  return c;
+              }
+
+              /** Only HTTPS from GitHub (redirects go to *.githubusercontent.com). */
+              static void checkHost(HttpURLConnection c) throws Exception {
+                  URL u = c.getURL();
+                  String h = u.getHost() == null ? "" : u.getHost().toLowerCase(Locale.ROOT);
+                  boolean ok = "https".equals(u.getProtocol())
+                      && (h.equals("github.com") || h.equals("api.github.com") || h.endsWith(".githubusercontent.com"));
+                  if (!ok) throw new Exception("Unexpected download server: " + h);
+              }
+
+              static String readAll(InputStream in, int limit) throws Exception {
+                  ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                  byte[] buf = new byte[8192];
+                  int r;
+                  try (InputStream i = in) {
+                      while ((r = i.read(buf)) > 0) {
+                          bo.write(buf, 0, r);
+                          if (bo.size() > limit) throw new Exception("Response too large");
+                      }
+                  }
+                  return bo.toString("UTF-8");
+              }
+
+              static String hex(byte[] b) {
+                  StringBuilder sb = new StringBuilder(b.length * 2);
+                  for (byte x : b) sb.append(String.format(Locale.ROOT, "%02x", x));
+                  return sb.toString();
+              }
+          }
+          EOF_UPDATER
+          cat > app/src/main/res/drawable/ic_launcher.xml <<'EOF_ICON'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
+              <path android:fillColor="#14202E" android:pathData="M10,2h28a8,8 0 0 1 8,8v28a8,8 0 0 1 -8,8h-28a8,8 0 0 1 -8,-8v-28a8,8 0 0 1 8,-8z" />
+              <path android:fillColor="#FFFFFF" android:pathData="M12,11h24a2,2 0 0 1 2,2v24a2,2 0 0 1 -2,2h-24a2,2 0 0 1 -2,-2v-24a2,2 0 0 1 2,-2z" />
+              <path android:fillColor="#C0392B" android:pathData="M21,15h6v6h6v6h-6v6h-6v-6h-6v-6h6z" />
+              <path android:fillColor="#2E7D4F" android:pathData="M30,33l3,3l6,-7l-2,-2l-4,5l-1,-1z" />
+          </vector>
+          EOF_ICON
+
+      - name: Signing key from GitHub Secrets
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::error::Secrets KEYSTORE_B64 and KEYSTORE_PASSWORD are missing. GitHub: Settings -> Secrets and variables -> Actions -> New repository secret."
+            exit 1
+          fi
+          B64="$(printf '%s' "$KEYSTORE_B64" | tr -d ' \r\n\t')"
+          # Safe diagnostics (no secret values): length and a short fingerprint to compare with the handover
+          echo "KEYSTORE_B64: ${#B64} characters, fingerprint $(printf '%s' "$B64" | sha256sum | cut -c1-8)"
+          echo "KEYSTORE_PASSWORD: ${#KEYSTORE_PASSWORD} characters"
+          if ! printf '%s' "$B64" | base64 -d > app/release.keystore 2>/dev/null; then
+            echo "::error::KEYSTORE_B64 is not valid base64. Paste the long line again, nothing else."
+            exit 1
+          fi
+          if ! keytool -list -keystore app/release.keystore -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" > /dev/null 2>&1; then
+            echo "::error::Secrets do not open the signing key. Check that KEYSTORE_B64 holds only the long line and KEYSTORE_PASSWORD only the password (they may be swapped)."
+            exit 1
+          fi
+          echo "Signing key OK"
+
+      - name: Build APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          trap 'rm -f app/release.keystore' EXIT
+          gradle assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk "$APK"
+
+      - name: Check signature, write checksum
+        run: |
+          rm -f app/release.keystore
+          SIGNER="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner"
+          CERT="$("$SIGNER" verify --print-certs "$APK" | grep -m1 'certificate SHA-256 digest' | awk '{print $NF}')"
+          echo "APK signed with certificate SHA-256: $CERT"
+          if [ "$CERT" != "$EXPECTED_CERT" ]; then
+            echo "::error::APK is signed with a different key than EXPECTED_CERT. Phones would refuse this update. Check the secret KEYSTORE_B64."
+            exit 1
+          fi
+          sha256sum "$APK" > "$APK.sha256"
+          cat "$APK.sha256"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: MedScale
+          path: |
+            MedScale.apk
+            MedScale.apk.sha256
+
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Med Scale build ${{ github.run_number }}
+          files: |
+            MedScale.apk
+            MedScale.apk.sha256
+          make_latest: true
