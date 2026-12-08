@@ -235,7 +235,7 @@ jobs:
           <div id="locs"></div>
           <div id="flt"></div>
           <main id="main"></main>
-          <nav><button id="n0" class="on" onclick="go(0)"><span>📋</span>Inventory</button><button id="n2" onclick="go(2)"><span>🔒</span>Safe</button><button id="n1" onclick="go(1)"><span>📊</span>Reports</button></nav>
+          <nav><button id="n0" class="on" onclick="go(0)"><span>📋</span>Inventory</button><button id="n2" onclick="go(2)"><span>🔒</span>Safe</button><button id="n3" onclick="go(3)"><span>✅</span>Checks</button><button id="n4" onclick="go(4)"><span>📒</span>Log</button><button id="n1" onclick="go(1)"><span>⋯</span>More</button></nav>
           <div id="ov" onclick="if(event.target===this)closeModal()"><div id="modal"></div></div>
           <div id="toast"></div>
           <input id="filein" type="file" accept=".xlsx,.json" style="display:none">
@@ -398,10 +398,13 @@ jobs:
             const pct = all.length ? Math.round(done * 100 / all.length) : 0;
             $('prog').innerHTML = '<span>Checked ' + done + '/' + all.length + '</span><div class="bar"><i style="width:' + pct + '%"></i></div><span>' + pct + '%</span>';
             $('qwrap').style.display = view.tab === 0 ? '' : 'none';
+            $('prog').style.display = view.tab === 0 || view.tab === 2 ? '' : 'none';
             $('locs').style.display = $('flt').style.display = view.tab === 0 ? '' : 'none';
-            [0, 1, 2].forEach(k => $('n' + k).classList.toggle('on', view.tab === k));
-            if (view.tab === 1) return renderReports();
+            [0, 1, 2, 3, 4].forEach(k => $('n' + k).classList.toggle('on', view.tab === k));
+            if (view.tab === 1) return view.sub === 'alc' ? renderAlc() : view.sub === 'inc' ? renderInc() : renderMore();
             if (view.tab === 2) return renderSafe();
+            if (view.tab === 3) return renderChecks();
+            if (view.tab === 4) return renderLog();
             $('locs').innerHTML = '<span class="lbl">Checking in:</span>' + LOCS.map(l => '<button class="chip loc' + (S.loc === l ? ' on' : '') + '" data-setloc="' + esc(l) + '">' + esc(l) + '</button>').join('');
             const cnt = f => all.filter(b => { const o = view.f; view.f = f; const r = passFilter(b); view.f = o; return r; }).length;
             const F = [['all', 'All'], ['todo', 'Not checked'], ['exp', 'Expired'], ['soon', '≤' + S.warn + ' days'], ['short', 'Short'], ['chg', 'Changed']];
@@ -651,16 +654,16 @@ jobs:
                 return '<c r="' + ref + '" s="' + st + '" t="inlineStr"><is><t xml:space="preserve">' + xe(o.v) + '</t></is></c>';
               }).join('') + '</row>').join('');
               return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
-                '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' +
+                '<sheetViews><sheetView workbookViewId="0">' + ((sh.freeze == null ? 1 : sh.freeze) ? '<pane ySplit="' + (sh.freeze == null ? 1 : sh.freeze) + '" topLeftCell="A' + ((sh.freeze == null ? 1 : sh.freeze) + 1) + '" activePane="bottomLeft" state="frozen"/>' : '') + '</sheetView></sheetViews>' +
                 '<cols>' + sh.widths.map((w, i) => '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>').join('') + '</cols>' +
-                '<sheetData>' + rows + '</sheetData>' + (sh.rows.length > 1 ? '<autoFilter ref="A1:' + colL(sh.widths.length - 1) + sh.rows.length + '"/>' : '') + '</worksheet>';
+                '<sheetData>' + rows + '</sheetData>' + (sh.rows.length > 1 && !sh.nofilter ? '<autoFilter ref="A1:' + colL(sh.widths.length - 1) + sh.rows.length + '"/>' : '') + '</worksheet>';
             });
-            const fills = ['FFCED9E4', 'FFFCFCFC', 'FFC6EFCE', 'FFFFC7CE', 'FF7A7A7A'];
+            const fills = ['FFCED9E4', 'FFFCFCFC', 'FFC6EFCE', 'FFFFC7CE', 'FF7A7A7A', 'FFFFF2CC'];
             const styles = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
               '<fonts count="3"><font><sz val="10"/><name val="Arial"/></font><font><b/><sz val="10"/><name val="Arial"/></font><font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Arial"/></font></fonts>' +
-              '<fills count="7"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>' + fills.map(f => '<fill><patternFill patternType="solid"><fgColor rgb="' + f + '"/><bgColor indexed="64"/></patternFill></fill>').join('') + '</fills>' +
+              '<fills count="8"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>' + fills.map(f => '<fill><patternFill patternType="solid"><fgColor rgb="' + f + '"/><bgColor indexed="64"/></patternFill></fill>').join('') + '</fills>' +
               '<borders count="2"><border/><border><left style="thin"><color rgb="FFBFBFBF"/></left><right style="thin"><color rgb="FFBFBFBF"/></right><top style="thin"><color rgb="FFBFBFBF"/></top><bottom style="thin"><color rgb="FFBFBFBF"/></bottom></border></borders>' +
-              '<cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="7">' +
+              '<cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="8">' +
               '<xf xfId="0" fontId="0" fillId="0" borderId="0"/>' +
               '<xf xfId="0" fontId="2" fillId="6" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>' +
               '<xf xfId="0" fontId="1" fillId="2" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>' +
@@ -668,12 +671,13 @@ jobs:
               '<xf xfId="0" fontId="0" fillId="4" borderId="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>' +
               '<xf xfId="0" fontId="0" fillId="5" borderId="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>' +
               '<xf xfId="0" fontId="1" fillId="0" borderId="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>' +
+              '<xf xfId="0" fontId="0" fillId="7" borderId="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>' +
               '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
             const files = [
               ['[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' + sx.map((_, i) => '<Override PartName="/xl/worksheets/sheet' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>').join('') + '</Types>'],
               ['_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
               ['xl/workbook.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>' + sheets.map((s, i) => '<sheet name="' + xe(s.name) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>').join('') + '</sheets>' +
-                '<definedNames>' + sheets.map((s, i) => s.rows.length > 1 ? '<definedName name="_xlnm._FilterDatabase" localSheetId="' + i + '" hidden="1">\'' + xe(s.name) + '\'!$A$1:$' + colL(s.widths.length - 1) + '$' + s.rows.length + '</definedName>' : '').join('') + '</definedNames></workbook>'],
+                '<definedNames>' + sheets.map((s, i) => s.rows.length > 1 && !s.nofilter ? '<definedName name="_xlnm._FilterDatabase" localSheetId="' + i + '" hidden="1">\'' + xe(s.name) + '\'!$A$1:$' + colL(s.widths.length - 1) + '$' + s.rows.length + '</definedName>' : '').join('') + '</definedNames></workbook>'],
               ['xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + sx.map((_, i) => '<Relationship Id="rId' + (i + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>').join('') + '<Relationship Id="rIdS" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'],
               ['xl/styles.xml', styles]
             ];
@@ -783,7 +787,7 @@ jobs:
               const d = JSON.parse(new TextDecoder().decode(buf));
               if (!d || !d.items || !d.batches) throw new Error('Not a Med Scale backup');
               if (!confirm('Replace ALL data in the app with this backup?')) return;
-              S = d; save(); render(); return toast('Backup restored ✓');
+              S = d; if (!S.narc0) seedNarc(); if (!S.v3) seedV3(); save(); render(); return toast('Backup restored ✓');
             }
             const rows = await readXlsx(buf);
             const hdr = (rows[0] || []).map(x => String(x || '').trim().toUpperCase());
@@ -847,13 +851,16 @@ jobs:
           function modal(h) { $('modal').innerHTML = h; $('ov').classList.add('show'); $('modal').scrollTop = 0; }
           function closeModal() { $('ov').classList.remove('show'); $('modal').innerHTML = ''; ed = null; }
           function toast(t) { const el = $('toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('show'), 2200); }
-          function go(t) { view.tab = t; view.limit = 60; closeModal(); render(); window.scrollTo(0, 0); }
+          function go(t) { view.tab = t; view.sub = null; view.limit = 60; closeModal(); render(); window.scrollTo(0, 0); }
           function help() {
             modal('<h2>How to use</h2><div style="font-size:15px">' +
               '<p><b>Counting a cabinet</b><br>1. Pick the place at the top (Cabinet 1…).<br>2. Take a box, type its IMGS number (<i>12</i>, <i>imo 4</i>) or the start of the name (<i>aspi</i>).<br>3. Tap the line with the same expiry. If box = screen → <b>✓ Correct</b>. If not → change expiry / qty → <b>Save</b>.<br>4. Write the big code and EXP on the box with a marker.<br>5. Found a box with another expiry → <b>+ Other expiry</b>.</p>' +
               '<p><b>Not checked</b> filter shows what is still left when the cabinet is done – missing or in another place.</p>' +
               '<p><b>Used a medicine</b> → open the line → <b>− Used</b>. Totals and compliance update by themselves.</p>' +
               '<p><b>Reports</b> → Med Scale report .xlsx (same columns, changes in green), Order list until a date, load the new report when Med Scale sends it.</p>' +
+              '<p><b>Checks</b> – eye wash stations and first aid kits: tap a station, check expiry, seal, PPE → save. Report .xlsx in the ship format.</p>' +
+              '<p><b>Log</b> – Medical log as per log book. New case: medicines given are taken off the inventory. Print the quarter as Word or Excel.</p>' +
+              '<p><b>More</b> – Alcohol inventory (compared with Med Scale), Expired → incinerate (removal certificate + log entry), reports.</p>' +
               '<p>Expiry formats: 07/27 · 07.2027 · 31.07.2027 · Jul 2027. Month only = last day of month.</p></div>' +
               '<button class="btn pri" onclick="closeModal()">Got it</button>');
             S.helpSeen = 1; save();
@@ -919,6 +926,481 @@ jobs:
           });
           $('qx').onclick = () => { $('q').value = ''; view.limit = 60; renderList(); $('q').focus(); };
 
+          /* =====================================================================
+             New modules (build 3): Checks (eye wash + first aid kits), Medical log,
+             Alcohol inventory, Expired -> incinerate.  Tabs: 0 Inventory, 2 Safe,
+             3 Checks, 4 Log, 1 More (sub views: alc, inc).
+             ===================================================================== */
+          const ALC_SEED = [
+            ['Alcohol (Ethanol) - Universal Marine Medical, IMO-13', 'Medical chest', 'Ethanol', 500, 2, '', ['IMO-13', /WITH BOTTLE/i]],
+            ['Acofar Alcohol 96° (uso tópico)', 'Antiseptic liquid', 'Ethanol', 500, 1, '2028-02-01'],
+            ['Aposán Alcohol sanitario 96° (with benzalkonium chloride)', 'Antiseptic liquid', 'Ethanol', 500, 1, '2030-01-01'],
+            ['Kelsia Alcohol 96° antiséptico', 'Antiseptic liquid', 'Ethanol', 250, 10, ''],
+            ['Casino Ethyl Alcohol 70%', 'Antiseptic liquid', 'Ethanol', 150, 1, '2030-09-01'],
+            ['Watsons Isopropyl Alcohol 70%', 'Antiseptic liquid', 'Isopropanol', 500, 1, '2029-07-01'],
+            ['Yari Cleansing Handgel 70% alcohol + Aloe Vera', 'Hand sanitizer gel', 'Ethanol', 500, 6, ''],
+            ['Aposán Gel hidroalcohólico', 'Hand sanitizer gel', 'Ethanol', 500, 4, '2030-01-01'],
+            ['Aposán Gel hidroalcohólico', 'Hand sanitizer gel', 'Ethanol', 500, 2, '2029-11-01'],
+            ['SealXpert Hand Sanitizer XPHS500 (clear)', 'Hand sanitizer gel', 'Isopropanol', 500, 11, ''],
+            ['SealXpert Hand Sanitizer XPHS500 (blue)', 'Hand sanitizer gel', 'Isopropanol', 500, 2, ''],
+            ['SealXpert Antiseptic Hand Gel XPHG01 (1 kg jar)', 'Hand cleaner gel', 'Check label', 1000, 10, ''],
+            ['imo 13 alcohol consumable', 'alcohol', 'Ethanol', 500, 3, '', ['IMO-13', /CONSUMABLE/i]],
+            ['imgs 20 handcleanser', 'handcleanser gel', '', 500, 8, '', ['IMGS20', /HANDCLEANER 500/i]],
+            ['cabinet 1 sanitizer', '', '', 100, 4, '', ['IMGS20', /FOAM/i]],
+            ['cabinet 1 sanitizer', '', '', 60, 3, '', ['IMGS20', /60ML/i]]
+          ];
+          const EYE_SEED = [
+            ['Battery Room (D Deck)', 1, '2027-02-28', 1], ['Battery Room (U Deck)', 1, '2029-07-27', 1], ['Paint Store', 1, '2028-10-07', 1], ['Chemical Locker', 1, '2028-10-07', 1],
+            ['Purifier Room (P)', 1, '2027-02-28', 1], ['Purifier Room (S)', 1, '2028-03-13', 1], ['Bridge', 1, '2027-06-30', 0], ['CCR', 1, '2029-07-01', 0], ['Hospital', 1, '2027-06-30', 0],
+            ['Galley', 1, '2027-06-30', 0], ['Incinerator room', 1, '?31/06/2027', 0], ['Emergency Generator', 1, '2028-10-07', 0], ['Forecastle entrance', 1, '2028-10-07', 0],
+            ['Helicopter Equipment', 1, '2027-06-01', 0], ['Compressor Room', 1, '?31/06/2027', 0], ['ECR', 1, '2029-07-27', 0], ['Engine Workshop', 2, '2029-07-27', 1],
+            ['Boiler Testing Area', 1, '2028-10-07', 1], ['Fresh water Generator (P)', 1, '2028-10-07', 0], ['Fresh water Generator (S)', 1, '2028-10-07', 0],
+            ['Steering Gear Room', 2, '2027-06-30', 1, '2nd bottle exp 07/2029'], ['Floor deck Ballast Water Treatment', 1, '2029-07-27', 1], ['Lifeboat (P)', 1, '2029-07-27', 0], ['Lifeboat (S)', 1, '2029-07-27', 0]
+          ];
+          const MLOG_SEED = [
+            { t: 'inc', d: '2026-11-13', items: [['AMINOPHYLLINE 400mg', '48 pcs', 'Nov-2026'], ['PARAFFIN GAUZE DRESSING 10x10', '20 pcs', 'Nov-2026'], ['Hypodermic Intramuscular Needle Luer connection', '', 'Nov-2026'], ['Plaster of Paris 6cm x 2.7m', '', 'Nov-2026'], ['Alcohol (70%) Skin Swabs', '300 pcs', 'Nov-2026']] },
+            { t: 'inc', d: '2026-11-26', items: [['PROMETHAZINE HCL SUPPOSITORIES 25mg', '10 pcs', '30-Nov-2026'], ['GLYCEROL SUPP. BP', '12 pcs', '1-Dec-2026'], ['LIDOCAINE CATHETER GEL 11ml', '6 pcs', '1-Dec-2026'], ['PREDNISONE TABS 5mg (100)', '100 pcs', '30-Nov-2026'], ['HYPODERMIC INTRAMUSCULAR NEEDLE', '20 pcs', '1-Dec-2026']] }
+          ];
+          function seedV3() {
+            if (!S.alc) {
+              S.alc = ALC_SEED.map(([n, t, a, ml, q, e, link]) => {
+                const r = { id: uid(), n, t, a, ml, q, e, bid: '', chk: 0 };
+                if (link) { const b = S.batches.find(x => x.c === link[0] && link[1].test(x.n)); if (b) r.bid = b.id; }
+                return r;
+              });
+              S.alcDate = '2026-11-12';
+            }
+            if (!S.eye) {
+              S.eye = EYE_SEED.map(([loc, q, e, ppe, rem]) => ({ id: uid(), loc, q, e: e[0] === '?' ? '' : e, bad: e[0] === '?' ? e.slice(1) : '', ppe: !!ppe, ppeOk: !!ppe, seal: 'GOOD', imo: true, rem: rem ? 'IMO Symbols in Place; ' + rem : 'IMO Symbols in Place', chk: 0 }));
+              S.kits = []; S.insp = Date.parse('2026-11-15'); S.inspDone = Date.parse('2026-11-15');
+            }
+            if (!S.mlog) S.mlog = MLOG_SEED.map(m => Object.assign({ id: uid() }, m));
+            if (!S.inc) S.inc = [];
+            if (!S.incForm) S.incForm = { mode: 'inc', pos: 'AT SEA', mo: 'C/O ', eng: '3/E ', master: 'Capt. ', win: 0 };
+            S.v3 = 1;
+          }
+          function endOfMonth(add) { const t = today(); return isoOf(new Date(t.getFullYear(), t.getMonth() + 1 + add, 0)); }
+          function chip(cls, txt) { return '<span class="exp ' + cls + '">' + esc(txt) + '</span>'; }
+          function dIn(id, iso) { return '<input class="t" id="' + id + '" value="' + esc(iso && iso !== '-' ? fmtD(iso) : iso || '') + '">'; }
+          function head(title, sub, back) {
+            return '<div class="card" style="display:flex;gap:10px;align-items:center;margin-top:4px">' + (back ? '<button class="chip" data-m="back">‹ Back</button>' : '') +
+              '<div style="flex:1"><b style="font-size:17px">' + esc(title) + '</b><div class="muted">' + sub + '</div></div></div>';
+          }
+
+          /* ---------------- More (hub) ---------------- */
+          function alcIssues() {
+            const out = [];
+            for (const a of S.alc) {
+              if (!a.bid) continue;
+              const b = S.batches.find(x => x.id === a.bid);
+              if (!b) { out.push({ a, kind: 'gone' }); continue; }
+              if (/alcohol[ -]?free/i.test(b.n)) out.push({ a, b, kind: 'free' });
+              else if (b.q !== a.q) out.push({ a, b, kind: 'qty' });
+            }
+            return out;
+          }
+          function incCandidates(lim) {
+            return S.batches.filter(b => b.q > 0 && dOf(b.e) && b.e <= lim).sort((a, b) => a.e.localeCompare(b.e));
+          }
+          function renderMore() {
+            renderReports();
+            const iss = alcIssues().length, inc = incCandidates(endOfMonth(0)).length;
+            const tile = (m, ico, t, s, badge, bc) => '<button class="btn" data-m="' + m + '" style="display:flex;gap:12px;align-items:center"><span style="font-size:26px">' + ico + '</span><span style="flex:1"><b>' + t + '</b><small>' + s + '</small></span>' + (badge ? '<span class="exp ' + bc + '">' + badge + '</span>' : '') + '</button>';
+            $('main').insertAdjacentHTML('afterbegin', '<div class="card"><h3>Registers</h3>' +
+              tile('alc', '🧴', 'Alcohol inventory', S.alc.length + ' lines · ' + alcTotals().all.toFixed(1) + ' L', iss ? iss + ' mismatch' : '', 'w') +
+              tile('inc', '🔥', 'Expired → incinerate', 'Removal certificate + Medical log entry', inc ? inc + ' by ' + fmtMY(endOfMonth(0)) : '', 'x') + '</div>');
+          }
+
+          /* ---------------- Alcohol ---------------- */
+          function alcL(a) { return (+a.ml || 0) * (+a.q || 0) / 1000; }
+          function alcTotals() {
+            const t = { all: 0, eth: 0, iso: 0, exp: 0, pcs: 0 };
+            for (const a of S.alc) { const l = alcL(a); t.all += l; t.pcs += +a.q || 0; if (/ethanol/i.test(a.a)) t.eth += l; if (/isoprop/i.test(a.a)) t.iso += l; if (dOf(a.e) && days(a.e) < 0) t.exp += l; }
+            return t;
+          }
+          function renderAlc() {
+            const T = alcTotals(), iss = alcIssues();
+            const r2 = n => (Math.round(n * 100) / 100).toString();
+            let h = head('🧴 Alcohol inventory', 'Counted ' + esc(fmtD(S.alcDate)) + ' · tap a line to recount', 1);
+            h += '<div class="stats"><div class="stat"><b>' + T.all.toFixed(1) + ' L</b><span>total, ' + T.pcs + ' pcs</span></div><div class="stat"><b>' + T.eth.toFixed(1) + ' L</b><span>ethanol</span></div><div class="stat"><b>' + T.iso.toFixed(1) + ' L</b><span>isopropanol</span></div></div>';
+            h += '<div class="card"><h3>Compared with Med Scale</h3>';
+            const linked = S.alc.filter(a => a.bid);
+            if (!linked.length) h += '<div class="muted">No lines linked to the inventory.</div>';
+            for (const a of linked) {
+              const b = S.batches.find(x => x.id === a.bid), is = iss.find(x => x.a === a);
+              const lbl = b ? '<b>' + esc(b.c) + '</b> ' + esc(b.n.slice(0, 44)) : esc(a.n);
+              let right = '', btn = '';
+              if (!is) right = '<span style="color:var(--grn);font-weight:700">✓ ' + a.q + ' = ' + b.q + '</span>';
+              else if (is.kind === 'qty') { right = '<span style="color:var(--amb);font-weight:700">list ' + a.q + ' · Scale ' + b.q + '</span>'; btn = '<div class="row"><button class="btn" data-m="alcfix" data-id="' + a.id + '" data-to="inv" style="text-align:center">Inventory → ' + a.q + '</button><button class="btn" data-m="alcfix" data-id="' + a.id + '" data-to="alc" style="text-align:center">Alcohol list → ' + b.q + '</button></div>'; }
+              else if (is.kind === 'free') { right = '<span style="color:var(--amb);font-weight:700">alcohol free?</span>'; btn = '<div class="row"><button class="btn" data-m="alcdel" data-id="' + a.id + '" style="text-align:center">Remove from alcohol list</button><button class="btn" data-m="alcunlink" data-id="' + a.id + '" style="text-align:center">Keep, unlink</button></div>'; }
+              else right = '<span style="color:var(--red)">line deleted</span>';
+              h += '<div class="log"><div style="display:flex;gap:8px"><span style="flex:1">' + lbl + '</span>' + right + '</div>' + btn + '</div>';
+            }
+            h += '</div><div class="item">';
+            S.alc.forEach((a, k) => {
+              const warn = !a.e || !a.a || /check/i.test(a.a);
+              h += '<div class="b" data-m="alced" data-id="' + a.id + '" style="' + (warn ? 'background:#fff8e6' : '') + '"><span class="nm"><b>' + (k + 1) + '.</b> ' + esc(a.n) + '<div class="meta">' + esc([a.t, a.a || 'type?'].filter(Boolean).join(' · ')) + (a.bid ? ' · 🔗 inventory' : '') + '</div></span>' +
+                chip(a.e ? expCls(a.e) : 'n', a.e ? fmtMY(a.e) : 'no exp') + '<span class="q" style="min-width:70px;font-size:14px">' + a.ml + '×' + a.q + '<span class="nb" style="display:block">' + r2(alcL(a)) + ' L</span></span></div>';
+            });
+            h += '<button class="addb" data-m="alcadd">+ add bottle / product</button></div>';
+            h += '<button class="btn pri" data-m="alcx">📤 Alcohol inventory (.xlsx) – to print</button><button class="btn" data-m="alcdate">Set count date = today</button>' +
+              '<div class="muted">Yellow = check on board (no expiry or alcohol type). Ethanol / isopropanol = total volume of lines of that type.</div>';
+            $('main').innerHTML = h;
+          }
+          function alcEdit(id) {
+            const a = id ? S.alc.find(x => x.id === id) : { id: '', n: '', t: '', a: 'Ethanol', ml: 500, q: 1, e: '', bid: '' };
+            const b = a.bid ? S.batches.find(x => x.id === a.bid) : null;
+            modal('<h2>' + (id ? 'Alcohol line' : 'New alcohol line') + '</h2>' +
+              '<label class="f">Item</label><input class="t" id="an" value="' + esc(a.n) + '">' +
+              '<div class="row"><div><label class="f">Product type</label><input class="t" id="at" value="' + esc(a.t) + '"></div><div><label class="f">Alcohol type</label><select class="t" id="aa">' + ['Ethanol', 'Isopropanol', 'Check label', ''].map(o => '<option' + (o === a.a ? ' selected' : '') + '>' + o + '</option>').join('') + '</select></div></div>' +
+              '<div class="row"><div><label class="f">Unit size, ml</label><input class="t" id="aml" inputmode="numeric" value="' + a.ml + '"></div><div><label class="f">Qty, pcs</label><div class="stepper"><button data-m="ast" data-v="-1">−</button><input class="t" id="aq" inputmode="numeric" value="' + a.q + '"><button data-m="ast" data-v="1">+</button></div></div></div>' +
+              '<label class="f">Expiry</label>' + dIn('ae', a.e) + '<div class="hint" id="aeh"></div>' +
+              '<label class="f">Linked inventory line</label><div class="muted">' + (b ? esc(b.c + ' · ' + b.n + ' · qty ' + b.q) : 'none') + '</div>' +
+              '<input class="t" id="alq" placeholder="Search IMGS / name to link…" style="margin-top:6px"><div id="alr"></div>' +
+              '<button class="btn ok" data-m="alcsave" data-id="' + a.id + '" style="margin-top:12px">💾 Save (counted)</button>' + (id ? '<button class="btn del" data-m="alcdel" data-id="' + a.id + '">Delete line</button>' : ''));
+            ed2 = { bid: a.bid };
+          }
+          let ed2 = {};
+          function alcSave(id) {
+            const e = parseExp($('ae').value); if (e === null) return toast('Expiry is not a date');
+            const v = { n: $('an').value.trim(), t: $('at').value.trim(), a: $('aa').value, ml: +$('aml').value || 0, q: +$('aq').value || 0, e: e === '-' ? '' : e, bid: ed2.bid || '', chk: Date.now() };
+            if (!v.n) return toast('Enter item name');
+            let a = S.alc.find(x => x.id === id);
+            if (a) { const note = a.q !== v.q ? 'qty ' + a.q + '→' + v.q : 'edited'; Object.assign(a, v); S.log.unshift({ t: Date.now(), c: 'ALCOHOL', n: a.n, e: a.e, q: a.q, a: 'alcohol', note }); }
+            else { a = Object.assign({ id: uid() }, v); S.alc.push(a); S.log.unshift({ t: Date.now(), c: 'ALCOHOL', n: a.n, e: a.e, q: a.q, a: 'alcohol', note: 'added' }); }
+            save(); closeModal(); toast('Saved ✓'); renderKeep();
+          }
+          function exportAlc() {
+            const T = alcTotals();
+            const rows = [{ s: 6, cells: ['Alcohol & alcohol-based products inventory'] }, { s: 0, cells: ['Date: ' + fmtD(S.alcDate) + ' · ' + S.ship.replace(/_/g, ' ')] },
+              { s: 1, cells: ['No.', 'Item', 'Product type', 'Alcohol type', 'Unit size (ml)', 'Qty (pcs)', 'Total volume (L)', 'Expiry'] }];
+            S.alc.forEach((a, k) => { const st = dOf(a.e) && days(a.e) < 0 ? 5 : (!a.e || !a.a) ? 7 : 3; rows.push({ s: st, cells: [k + 1, a.n, a.t, a.a, a.ml, a.q, Math.round(alcL(a) * 1000) / 1000, a.e ? fmtD(a.e) : ''] }); });
+            rows.push({ s: 6, cells: [null, 'TOTAL', null, null, null, T.pcs, Math.round(T.all * 100) / 100] });
+            rows.push({ s: 3, cells: [null, 'of which ethanol products (L)', null, null, null, null, Math.round(T.eth * 100) / 100] });
+            rows.push({ s: 3, cells: [null, 'of which isopropanol products (L)', null, null, null, null, Math.round(T.iso * 100) / 100] });
+            rows.push({ s: 3, cells: [null, 'of which expired (L)', null, null, null, null, Math.round(T.exp * 100) / 100] });
+            rows.push({ s: 0, cells: ['Yellow = verify on board (no expiry / type), red = expired. 1 kg gel counted as ≈1 L.'] });
+            rows.push({ s: 0, cells: [] }, { s: 0, cells: [null, 'Checked by: ____________________', null, null, 'Master: ____________________'] });
+            saveBytes(S.ship + '-Alcohol-inventory-' + stamp() + '.xlsx', xlsx([{ name: 'Alcohol Inventory', widths: [6, 52, 20, 14, 12, 10, 14, 14], rows, nofilter: 1, freeze: 3 }]));
+          }
+
+          /* ---------------- Checks: eye wash + first aid kits ---------------- */
+          function eyeExpCls(s) { return s.bad ? 'x' : expCls(s.e); }
+          function renderChecks() {
+            const kits = view.ck === 'kits';
+            const list = kits ? S.kits : S.eye, done = list.filter(s => s.chk >= S.insp).length;
+            let h = '<div class="card" style="margin-top:4px"><b style="font-size:17px">✅ Check-points</b><div class="muted">Inspection started ' + new Date(S.insp).toLocaleDateString('en-GB') + ' · ' + done + ' of ' + list.length + ' done</div>' +
+              '<div class="seg"><button data-m="ck" data-v="eye" class="' + (kits ? '' : 'on') + '">Eye wash (' + S.eye.length + ')</button><button data-m="ck" data-v="kits" class="' + (kits ? 'on' : '') + '">First aid kits (' + S.kits.length + ')</button></div></div>';
+            if (!kits) {
+              const f = view.ckf || 'all';
+              const F = [['all', 'All', S.eye.length], ['todo', 'Not checked', S.eye.filter(s => s.chk < S.insp).length], ['soon', '≤' + S.warn + ' days', S.eye.filter(s => { const n = days(s.e); return n !== null && n <= S.warn; }).length], ['bad', 'Wrong date / broken', S.eye.filter(s => s.bad || !s.e || s.seal !== 'GOOD').length]];
+              h += '<div class="chips" style="margin:6px 0">' + F.map(([k, t, n]) => '<button class="chip' + (f === k ? ' on' : '') + '" data-m="ckf" data-v="' + k + '">' + t + (k === 'all' ? '' : ' <b>' + n + '</b>') + '</button>').join('') + '</div><div class="item">';
+              S.eye.forEach((s, k) => {
+                const n = days(s.e);
+                if (f === 'todo' && s.chk >= S.insp) return;
+                if (f === 'soon' && !(n !== null && n <= S.warn)) return;
+                if (f === 'bad' && !(s.bad || !s.e || s.seal !== 'GOOD')) return;
+                const ok = s.chk >= S.insp;
+                h += '<div class="b' + (ok ? ' ok' : '') + '" data-m="eyeed" data-id="' + s.id + '"><span class="chk">' + (ok ? '✓' : '') + '</span><span class="nm"><b>' + (k + 1) + '.</b> ' + esc(s.loc) + (s.q > 1 ? ' ×' + s.q : '') +
+                  '<div class="meta">Seal ' + esc(s.seal) + (s.ppe ? ' · PPE ' + (s.ppeOk ? 'OK' : '<b style="color:var(--red)">missing</b>') : '') + (s.bad ? ' · <b style="color:var(--red)">fix date (' + esc(s.bad) + ')</b>' : '') + '</div></span>' +
+                  chip(eyeExpCls(s), s.bad ? 'wrong' : s.e ? fmtMY(s.e) : '?') + '</div>';
+              });
+              h += '<button class="addb" data-m="eyeadd">+ add eye wash station</button></div>' +
+                '<button class="btn ok" data-m="eyeall">✓ Mark the rest checked – all GOOD</button>' +
+                '<button class="btn pri" data-m="eyex">📤 Eye Wash Stations report (.xlsx)</button>';
+            } else {
+              h += '<div class="item">';
+              if (!S.kits.length) h += '<div class="empty">No first aid kits yet.<br>Add each kit with its place and contents.</div>';
+              S.kits.forEach((kt, k) => {
+                const ok = kt.chk >= S.insp, soon = kt.items.filter(i => dOf(i.e) && days(i.e) <= S.warn).length, first = kt.items.filter(i => dOf(i.e)).map(i => i.e).sort()[0];
+                h += '<div class="b' + (ok ? ' ok' : '') + '" data-m="kited" data-id="' + kt.id + '"><span class="chk">' + (ok ? '✓' : '') + '</span><span class="nm"><b>' + (k + 1) + '.</b> ' + esc(kt.loc) + '<div class="meta">' + kt.items.length + ' items' + (soon ? ' · <b style="color:var(--amb)">' + soon + ' expiring</b>' : '') + '</div></span>' + chip(first ? expCls(first) : 'n', first ? fmtMY(first) : '—') + '</div>';
+              });
+              h += '<button class="addb" data-m="kitadd">+ add first aid kit</button></div>' + (S.kits.length ? '<button class="btn pri" data-m="kitx">📤 First aid kits report (.xlsx)</button>' : '');
+            }
+            h += '<button class="btn" data-m="newinsp">🔄 Start new inspection<small>All check-points become “not checked”</small></button>';
+            $('main').innerHTML = h;
+          }
+          function eyeEdit(id) {
+            const s = id ? S.eye.find(x => x.id === id) : { id: '', loc: '', q: 1, e: '', bad: '', ppe: false, ppeOk: false, seal: 'GOOD', imo: true, rem: 'IMO Symbols in Place' };
+            const k = S.eye.indexOf(s) + 1;
+            ed2 = { seal: s.seal, ppe: s.ppe };
+            modal('<div class="big">EYE WASH ' + (k || 'NEW') + '<small id="bigexp">' + esc(s.loc) + (s.e ? ' · EXP ' + fmtMY(s.e) : '') + '</small></div>' +
+              '<label class="f">Location</label><input class="t" id="sl" value="' + esc(s.loc) + '">' +
+              '<div class="row"><div><label class="f">Expiry date</label>' + dIn('se', s.e) + '<div class="hint" id="seh">' + (s.bad ? 'Was “' + esc(s.bad) + '” – no such date' : '') + '</div></div>' +
+              '<div><label class="f">Bottles</label><div class="stepper"><button data-m="sst" data-v="-1">−</button><input class="t" id="sq" inputmode="numeric" value="' + s.q + '"><button data-m="sst" data-v="1">+</button></div></div></div>' +
+              '<label class="f">Seal</label><div class="seg"><button data-m="seal" data-v="GOOD" class="' + (s.seal === 'GOOD' ? 'on' : '') + '">GOOD</button><button data-m="seal" data-v="BROKEN" class="' + (s.seal !== 'GOOD' ? 'on' : '') + '">Broken → replace</button></div>' +
+              '<label class="f"><input type="checkbox" id="sppe"' + (s.ppe ? ' checked' : '') + '> Protective equipment required here (apron, face shield, rubber gloves)</label>' +
+              '<label class="f"><input type="checkbox" id="sppeok"' + (s.ppeOk ? ' checked' : '') + '> PPE at location in good condition</label>' +
+              '<label class="f"><input type="checkbox" id="simo"' + (s.imo ? ' checked' : '') + '> IMO symbol in place</label>' +
+              '<label class="f">Remarks</label><input class="t" id="srem" value="' + esc(s.rem) + '">' +
+              '<button class="btn ok" data-m="eyesave" data-id="' + s.id + '" style="margin-top:12px">✓ Checked – save</button>' + (id ? '<button class="btn del" data-m="eyedel" data-id="' + s.id + '">Delete station</button>' : ''));
+          }
+          function eyeSave(id) {
+            const e = parseExp($('se').value); if (e === null || e === '') return toast('Enter a valid expiry date');
+            const v = { loc: $('sl').value.trim(), q: +$('sq').value || 0, e: e === '-' ? '' : e, bad: '', seal: ed2.seal, ppe: $('sppe').checked, ppeOk: $('sppeok').checked, imo: $('simo').checked, rem: $('srem').value.trim(), chk: Date.now() };
+            if (!v.loc) return toast('Enter location');
+            let s = S.eye.find(x => x.id === id);
+            if (s) Object.assign(s, v); else S.eye.push(Object.assign({ id: uid() }, v));
+            S.inspDone = Date.now(); save(); closeModal(); toast('Checked ✓'); renderKeep();
+          }
+          function exportEye() {
+            const rows = [{ s: 1, cells: [null, 'Eye Wash Stations', null, null, 'Inspection Date: ' + new Date(S.inspDone || S.insp).toLocaleDateString('en-GB')] },
+              { s: 1, cells: [null, 'aa', 'Location', 'Quantity', 'Expire Date', 'Seal Condition¹', 'Protective Equipment Condition', 'Remarks'] }];
+            S.eye.forEach((s, k) => rows.push({ s: s.bad || s.seal !== 'GOOD' || expCls(s.e) === 'x' ? 5 : expCls(s.e) === 'w' ? 7 : 3, cells: [null, k + 1, s.loc + (s.ppe ? '²' : ''), s.q, s.e ? fmtD(s.e) : s.bad, s.seal, s.ppe ? (s.ppeOk ? 'AT LOCATION IN GOOD CONDITION' : 'MISSING / REPLACE') : null, (s.imo ? 'IMO Symbols in Place' : 'IMO Symbol MISSING') + (s.rem && s.rem !== 'IMO Symbols in Place' ? '; ' + s.rem.replace(/^IMO Symbols in Place;?\s*/, '') : '')] }));
+            [['Notes:'], ['¹ If the seal is broken the eye wash bottle should be replaced with new sealed bottle.'], ['² On those areas the following protective Equipment should always be available:'], [null, '- Apron'], [null, '- Face Shield (not Goggles)'], [null, '- Rubber Gloves'], ['- All areas should be marked with the appropriate IMO Symbol.']]
+              .forEach(r => rows.push({ s: 0, cells: [null].concat(r) }));
+            rows.push({ s: 0, cells: [] }, { s: 0, cells: [null, null, 'Checked by: ____________________', null, null, 'Master: ____________________'] });
+            saveBytes(S.ship + '-Eye-Wash-Stations-' + stamp() + '.xlsx', xlsx([{ name: 'Eye Wash', widths: [3, 5, 34, 10, 14, 14, 34, 30], rows, nofilter: 1, freeze: 2 }]));
+          }
+          function kitEdit(id) {
+            const kt = id ? S.kits.find(x => x.id === id) : { id: '', loc: '', items: [] };
+            ed2 = { items: kt.items.map(i => Object.assign({}, i)) };
+            const rowsH = () => ed2.items.map((i, k) => '<div class="row" style="align-items:center;margin-top:6px"><input class="t" data-ki="' + k + '" data-kf="n" value="' + esc(i.n) + '" placeholder="Item" style="flex:3;font-size:15px"><input class="t" data-ki="' + k + '" data-kf="q" value="' + esc(i.q) + '" inputmode="numeric" style="flex:1;font-size:15px"><input class="t" data-ki="' + k + '" data-kf="e" value="' + esc(i.e ? fmtMY(i.e) : '') + '" placeholder="MM/YY" style="flex:1.4;font-size:15px"><button class="chip" data-m="kitrm" data-v="' + k + '">×</button></div>').join('');
+            modal('<h2>' + (id ? 'First aid kit' : 'New first aid kit') + '</h2><label class="f">Location</label><input class="t" id="kl" value="' + esc(kt.loc) + '" placeholder="e.g. Bridge, ECR, Lifeboat (P)">' +
+              '<label class="f">Contents: item · qty · expiry</label><div id="kitrows">' + rowsH() + '</div><button class="btn" data-m="kitrow" style="text-align:center">+ item</button>' +
+              '<button class="btn ok" data-m="kitsave" data-id="' + kt.id + '">✓ Checked – save</button>' + (id ? '<button class="btn del" data-m="kitdel" data-id="' + kt.id + '">Delete kit</button>' : ''));
+            kitEdit.rowsH = rowsH;
+          }
+          function kitSave(id) {
+            const loc = $('kl').value.trim(); if (!loc) return toast('Enter location');
+            const items = [];
+            for (const i of ed2.items) { if (!i.n.trim()) continue; const e = parseExp(i.ex != null ? i.ex : i.e ? fmtMY(i.e) : ''); if (e === null) return toast('Wrong expiry: ' + i.n); items.push({ n: i.n.trim(), q: i.q, e: e === '-' ? '' : e }); }
+            let kt = S.kits.find(x => x.id === id);
+            if (kt) Object.assign(kt, { loc, items, chk: Date.now() }); else S.kits.push({ id: uid(), loc, items, chk: Date.now() });
+            save(); closeModal(); toast('Saved ✓'); renderKeep();
+          }
+          function exportKits() {
+            const rows = [{ s: 1, cells: ['First Aid Kits', null, null, 'Inspection Date: ' + new Date(S.inspDone || S.insp).toLocaleDateString('en-GB')] }, { s: 1, cells: ['Kit / location', 'Item', 'Qty', 'Expiry'] }];
+            S.kits.forEach(kt => { rows.push({ s: 2, cells: [kt.loc, kt.chk >= S.insp ? 'checked' : 'not checked', null, null] }); kt.items.forEach(i => rows.push({ s: dOf(i.e) && days(i.e) < 0 ? 5 : dOf(i.e) && days(i.e) <= S.warn ? 7 : 3, cells: [null, i.n, i.q, i.e ? fmtD(i.e) : ''] })); });
+            saveBytes(S.ship + '-First-Aid-Kits-' + stamp() + '.xlsx', xlsx([{ name: 'First Aid Kits', widths: [26, 46, 8, 14], rows, nofilter: 1, freeze: 2 }]));
+          }
+
+          /* ---------------- Expired -> incinerate ---------------- */
+          function renderInc() {
+            const F = S.incForm, lim = endOfMonth(F.win || 0);
+            const cand = incCandidates(lim);
+            if (!view.incSel) { view.incSel = {}; cand.forEach(b => { if (b.e <= endOfMonth(0)) view.incSel[b.id] = 1; }); }
+            const man = view.incMan || (view.incMan = []);
+            let h = head('🔥 Expired → incinerate', 'Lines come from the inventory automatically', 1);
+            h += '<div class="chips" style="margin:6px 0">' + [0, 1, 2].map(w => '<button class="chip' + ((F.win || 0) === w ? ' on' : '') + '" data-m="incwin" data-v="' + w + '">' + (w ? 'by ' : 'Expired + by ') + fmtD(endOfMonth(w)).replace(/^\d+-/, '').replace('-', ' ') + '</button>').join('') + '</div>';
+            const sec = (title, arr) => '<div class="ih"><span class="d"><b>' + title + '</b></span></div>' + (arr.length ? arr.map(b => '<label class="b"><input type="checkbox" data-m="incsel" data-id="' + b.id + '"' + (view.incSel[b.id] ? ' checked' : '') + ' style="width:22px;height:22px"><span class="nm"><b>' + esc(b.x ? 'EXTRA' : b.c) + '</b> ' + esc(b.n) + '<div class="meta">' + (b.b ? 'Batch ' + esc(b.b) + ' · ' : '') + (b.loc || 'no place') + '</div></span>' + chip(expCls(b.e), fmtD(b.e)) + '<span class="q">' + b.q + '</span></label>').join('') : '<div class="b"><span class="nm muted">Nothing in this period</span></div>');
+            h += '<div class="item">' + sec('General medicine', cand.filter(b => !b.ctl)) + sec("Narcotics (Master's safe)", cand.filter(b => b.ctl)) +
+              man.map((m, k) => '<div class="b"><span class="nm"><b>MANUAL</b> ' + esc(m.n) + '<div class="meta">' + esc(m.why || '') + '</div></span>' + chip('n', m.e ? fmtD(m.e) : '—') + '<span class="q">' + esc(m.q) + '</span><button class="chip" data-m="incmanrm" data-v="' + k + '">×</button></div>').join('') +
+              '<button class="addb" data-m="incman">+ add item by hand (broken, contaminated, not in inventory)</button></div>';
+            const n = cand.filter(b => view.incSel[b.id]).length + man.length;
+            h += '<div class="card"><h3>Removal certificate</h3><div class="seg"><button data-m="incmode" data-v="inc" class="' + (F.mode !== 'shore' ? 'on' : '') + '">Incinerated</button><button data-m="incmode" data-v="shore" class="' + (F.mode === 'shore' ? 'on' : '') + '">Landed ashore</button></div>' +
+              '<div class="grid2"><div><label class="f">Date</label><input class="t" id="incd" value="' + esc(view.incDate || stamp()) + '"></div><div><label class="f">Position / port</label><input class="t" data-if="pos" value="' + esc(F.pos) + '"></div></div>' +
+              '<label class="f">Medical Officer</label><input class="t" data-if="mo" value="' + esc(F.mo) + '">' +
+              '<div class="grid2"><div><label class="f">Engineer (incinerator)</label><input class="t" data-if="eng" value="' + esc(F.eng) + '"></div><div><label class="f">Master</label><input class="t" data-if="master" value="' + esc(F.master) + '"></div></div>' +
+              '<div class="muted">Names are remembered for next time.</div></div>' +
+              '<div class="card" style="background:#fff8e6;border-color:#f0c75e;font-size:14px"><b>The button will:</b><br>1. Make the Removal Certificate (.xlsx)<br>2. Take the quantities off the inventory (Med Scale & Medical reports)<br>3. Write the entry into the Medical log</div>' +
+              '<button class="btn pri" data-m="incgo" style="background:var(--red);border-color:var(--red)"' + (n ? '' : ' disabled') + '>🔥 ' + (F.mode === 'shore' ? 'Land ashore ' : 'Incinerate ') + n + ' line' + (n === 1 ? '' : 's') + ' · make certificate</button>';
+            if (S.inc.length) h += '<div class="card"><h3>Earlier certificates</h3>' + S.inc.slice(0, 10).map((c, k) => '<button class="btn" data-m="incre" data-v="' + k + '">' + esc(fmtD(c.d)) + ' · ' + c.items.length + ' lines<small>' + esc(c.mode === 'shore' ? 'Landed ashore' : 'Incinerated') + ' at ' + esc(c.pos) + ' – make the file again</small></button>').join('') + '</div>';
+            $('main').innerHTML = h;
+          }
+          function incGo() {
+            const d = parseExp($('incd').value); if (!d || d === '-') return toast('Date is not valid');
+            const F = S.incForm, cand = incCandidates(endOfMonth(F.win || 0)).filter(b => view.incSel[b.id]);
+            const items = cand.map(b => ({ c: b.x ? '' : b.c, n: b.n, q: b.q, e: b.e, ctl: !!b.ctl }));
+            (view.incMan || []).forEach(m => items.push({ c: '', n: m.n, q: m.q, e: m.e, ctl: false, why: m.why }));
+            if (!items.length) return;
+            if (!confirmTwice('incgo', 'Tap again: take ' + items.length + ' lines off the inventory')) return;
+            cand.forEach(b => { logIt(b, F.mode === 'shore' ? 'landed ashore' : 'incinerated', b.q + ' units, exp ' + fmtD(b.e)); b.q = 0; b.chk = Date.now(); });
+            const cert = { d, mode: F.mode, pos: F.pos, mo: F.mo, eng: F.eng, master: F.master, items };
+            S.inc.unshift(cert);
+            S.mlog.push({ id: uid(), t: 'inc', d, auto: 1, mode: F.mode, items: items.map(i => [(i.c ? '(' + i.c + ') ' : '') + i.n, i.q + ' pcs', fmtD(i.e)]) });
+            view.incSel = null; view.incMan = []; save();
+            exportCert(cert); renderKeep();
+          }
+          function exportCert(c) {
+            const when = fmtD(c.d).toUpperCase().replace(/-/g, '-'), verb = c.mode === 'shore' ? 'LANDED ASHORE FOR DISPOSAL' : 'INCINERATED/DESTROYED AS PER GMP';
+            const rows = [{ s: 6, cells: ['EXPIRED MEDICINES / NARCOTICS AND MEDICAL SUPPLY'] }, { s: 6, cells: ['REMOVAL CERTIFICATE'] }, { s: 0, cells: ['THIS IS TO PLACE ON RECORD THAT THE FOLLOWING EXPIRED MEDICINES'] },
+              { s: 0, cells: ['as listed below were ' + verb + ' ' + when + ' ' + (/^(AT|IN|ON)\b/i.test(c.pos || '') ? '' : 'AT ') + String(c.pos || '').toUpperCase()] }, { s: 0, cells: [null, 'Due to its expiration (medicines were separated from plastic packing prior incineration).'] }];
+            const block = (title, arr) => { if (!arr.length) return; rows.push({ s: 1, cells: ['No.', title, 'Code', 'Quantity', 'Expiry'] }); arr.forEach((i, k) => rows.push({ s: 3, cells: [k + 1, i.n + (i.why ? ' – ' + i.why : ''), i.c || (i.why ? 'MANUAL' : 'EXTRA'), +i.q || i.q, i.e ? fmtD(i.e) : ''] })); rows.push({ s: 0, cells: [] }); };
+            block('General Medicine', c.items.filter(i => !i.ctl)); block('Narcotics', c.items.filter(i => i.ctl));
+            rows.push({ s: 0, cells: [null, 'Medical Officer:  ' + c.mo, null, 'Sign: __________'] }, { s: 0, cells: [null, (c.eng || ''), null, 'Sign: __________'] }, { s: 0, cells: [null, 'Master: ' + c.master, null, 'Sign: __________'] });
+            saveBytes(S.ship + '-Removal-certificate-' + fmtD(c.d) + '.xlsx', xlsx([{ name: fmtD(c.d), widths: [6, 60, 14, 10, 14], rows, nofilter: 1, freeze: 0 }]));
+          }
+
+          /* ---------------- Medical log ---------------- */
+          function qOf(iso) { const d = dOf(iso) || today(); return d.getFullYear() * 4 + Math.floor(d.getMonth() / 3); }
+          function qName(q) { const y = Math.floor(q / 4), m = (q % 4) * 3; return { y, from: MONL[m], to: MONL[m + 2], txt: MON[m] + ' – ' + MON[m + 2] + ' ' + y }; }
+          function renderLog() {
+            if (view.lq == null) view.lq = qOf(isoOf(today()));
+            const Q = qName(view.lq), list = S.mlog.filter(m => qOf(m.d) === view.lq).sort((a, b) => b.d.localeCompare(a.d));
+            let h = '<div class="card" style="margin-top:4px;display:flex;align-items:center;gap:8px"><button class="chip" data-m="lq" data-v="-1">‹</button><div style="flex:1;text-align:center"><b style="font-size:17px">📒 Medical log</b><div class="muted">Quarter ' + Q.txt + ' · ' + list.length + ' entries</div></div><button class="chip" data-m="lq" data-v="1">›</button></div>' +
+              '<div class="row"><button class="btn pri" data-m="logcase">+ New case</button><button class="btn" data-m="inc" style="text-align:center">+ Incineration</button></div>';
+            if (!list.length) h += '<div class="empty">No entries in this quarter.</div>';
+            for (const m of list) {
+              if (m.t === 'case') h += '<div class="card" data-m="logopen" data-id="' + m.id + '"><div style="display:flex;justify-content:space-between" class="muted"><span><b style="color:var(--ink);font-size:15px">' + esc(fmtLogD(m.d)) + '</b> · case</span><span>Rating: ' + esc(m.rating) + '</span></div><div style="font-weight:700;margin:4px 0">' + esc(m.name) + '</div>' +
+                '<div style="font-size:14px"><span class="muted">Description:</span> ' + esc(m.desc) + '</div><div style="font-size:14px;margin-top:4px"><span class="muted">Treatment:</span> ' + esc(m.treat) + '</div>' +
+                (m.used && m.used.length ? '<div class="chips" style="margin-top:6px">' + m.used.map(u => '<span class="tagm" style="font-size:12px;padding:3px 7px">' + esc(u.n.slice(0, 32)) + ' −' + u.q + (u.c ? ' ' + esc(u.c) : '') + '</span>').join('') + '</div>' : '') + '</div>';
+              else h += '<div class="card" data-m="logopen" data-id="' + m.id + '"><div style="display:flex;justify-content:space-between" class="muted"><span><b style="color:var(--ink);font-size:15px">' + esc(fmtLogD(m.d)) + '</b> · ' + (m.mode === 'shore' ? 'landed ashore' : 'incineration') + '</span>' + (m.auto ? '<span class="exp x">auto</span>' : '') + '</div>' +
+                '<div style="font-weight:600;margin:4px 0">The following items were ' + (m.mode === 'shore' ? 'landed ashore' : 'incinerated') + '</div><div style="font-size:14px">' + m.items.map((i, k) => (k + 1) + ') ' + esc(i[0]) + (i[1] ? ' – ' + esc(i[1]) : '') + (i[2] ? ' · exp ' + esc(i[2]) : '')).join('<br>') + '</div></div>';
+            }
+            h += '<div class="card"><h3>Print for the log book</h3><div class="muted">Same columns: Date · Name · Rating · Description of case · Treatment given</div><div class="row"><button class="btn pri" data-m="logdoc">Quarter (.docx)</button><button class="btn" data-m="logx" style="text-align:center">Excel</button></div></div>';
+            $('main').innerHTML = h;
+          }
+          function fmtLogD(iso) { const d = dOf(iso); return d ? String(d.getDate()).padStart(2, '0') + '.' + String(d.getMonth() + 1).padStart(2, '0') + '.' + String(d.getFullYear()).slice(2) : iso; }
+          function logCase(id) {
+            const m = id ? S.mlog.find(x => x.id === id) : { id: '', t: 'case', d: isoOf(today()), name: '', rating: '', desc: '', treat: '', used: [] };
+            if (m.t === 'inc') {
+              return modal('<h2>' + (m.mode === 'shore' ? 'Landed ashore' : 'Incineration') + ' ' + esc(fmtLogD(m.d)) + '</h2><div style="font-size:14px">' + m.items.map((i, k) => (k + 1) + ') ' + esc(i.join(' · '))).join('<br>') + '</div>' +
+                '<div class="muted" style="margin-top:8px">Made from Expired → incinerate. Quantities were already taken off the inventory.</div><button class="btn del" data-m="logdel" data-id="' + m.id + '">Delete entry (stock is not restored)</button><button class="btn" onclick="closeModal()" style="text-align:center">Close</button>');
+            }
+            ed2 = { used: (m.used || []).map(u => Object.assign({}, u)), old: (m.used || []).map(u => Object.assign({}, u)) };
+            modal('<h2>' + (id ? 'Case' : 'New case') + '</h2>' +
+              '<div class="row"><div><label class="f">Date</label><input class="t" id="ld" value="' + esc(fmtD(m.d)) + '"></div><div><label class="f">Rating</label><input class="t" id="lr" value="' + esc(m.rating) + '" placeholder="2E, AB…" autocapitalize="characters"></div></div>' +
+              '<label class="f">Name</label><input class="t" id="ln" value="' + esc(m.name) + '" autocapitalize="characters">' +
+              '<label class="f">Description of case</label><textarea class="t" id="lds" rows="4">' + esc(m.desc) + '</textarea>' +
+              '<label class="f">Treatment given</label><textarea class="t" id="ltr" rows="4">' + esc(m.treat) + '</textarea>' +
+              '<label class="f">Medicines given – taken off the inventory</label><div id="lused"></div>' +
+              '<input class="t" id="lmq" placeholder="+ medicine: IMGS number or name…" style="margin-top:6px"><div id="lmr"></div>' +
+              '<button class="btn ok" data-m="logsave" data-id="' + m.id + '" style="margin-top:12px">💾 Save entry</button>' + (id ? '<button class="btn del" data-m="logdel" data-id="' + m.id + '">Delete entry</button>' : ''));
+            logUsedR();
+          }
+          function logUsedR() {
+            const el = $('lused'); if (!el) return;
+            el.innerHTML = ed2.used.length ? ed2.used.map((u, k) => '<div class="b" style="padding:6px 0"><span class="nm"><b>' + esc(u.c || 'EXTRA') + '</b> ' + esc(u.n) + '<div class="meta">exp ' + esc(fmtD(u.e)) + '</div></span><div class="stepper" style="width:150px"><button data-m="lust" data-k="' + k + '" data-v="-1">−</button><input class="t" value="' + u.q + '" data-lu="' + k + '" inputmode="numeric"><button data-m="lust" data-k="' + k + '" data-v="1">+</button></div></div>').join('') : '<div class="muted">none</div>';
+          }
+          function logMedPick() {
+            const q = $('lmq').value.trim(), el = $('lmr');
+            if (!q) { el.innerHTML = ''; return; }
+            const codes = new Set(search(q).slice(0, 20).map(i => i.c)), words = norm(q).split(' ').filter(Boolean);
+            const bs = S.batches.filter(b => b.q > 0 && ((codes.has(b.c) && !b.x) || textMatch(b.n, words))).sort((a, b) => (a.e || '9').localeCompare(b.e || '9')).slice(0, 12);
+            el.innerHTML = bs.map(b => '<button class="btn" data-m="lmadd" data-id="' + b.id + '"><b>' + esc(b.x ? 'EXTRA' : b.c) + '</b> ' + esc(b.n) + '<small>exp ' + esc(fmtD(b.e)) + ' · onboard ' + b.q + ' · oldest first</small></button>').join('') || '<div class="muted">Nothing found</div>';
+          }
+          function logSave(id) {
+            const d = parseExp($('ld').value); if (!d || d === '-') return toast('Date is not valid');
+            const v = { d, name: $('ln').value.trim(), rating: $('lr').value.trim(), desc: $('lds').value.trim(), treat: $('ltr').value.trim(), used: ed2.used.filter(u => u.q > 0) };
+            if (!v.name && !v.desc) return toast('Enter name and description');
+            // stock: give back old, take new
+            const delta = {};
+            ed2.old.forEach(u => { delta[u.bid] = (delta[u.bid] || 0) - u.q; });
+            v.used.forEach(u => { delta[u.bid] = (delta[u.bid] || 0) + u.q; });
+            for (const bid in delta) { const b = S.batches.find(x => x.id === bid); if (b && delta[bid] > b.q) return toast('Only ' + b.q + ' onboard: ' + b.n.slice(0, 30)); }
+            for (const bid in delta) { if (!delta[bid]) continue; const b = S.batches.find(x => x.id === bid); if (!b) continue; b.q -= delta[bid]; logIt(b, delta[bid] > 0 ? 'used' : 'returned', Math.abs(delta[bid]) + ' units – medical log ' + (v.name || '')); }
+            let m = S.mlog.find(x => x.id === id);
+            if (m) Object.assign(m, v); else S.mlog.push(Object.assign({ id: uid(), t: 'case' }, v));
+            view.lq = qOf(d); save(); closeModal(); toast('Saved ✓'); renderKeep();
+          }
+          function logRows(list) {
+            return list.map(m => m.t === 'case' ? [fmtLogD(m.d), m.name, m.rating, m.desc, m.treat + (m.used && m.used.length ? ' (' + m.used.map(u => u.n + ' ×' + u.q).join('; ') + ')' : '')]
+              : [fmtLogD(m.d), 'THE FOLLOWING ITEMS WERE ' + (m.mode === 'shore' ? 'LANDED ASHORE' : 'INCINERATED'), '→', m.items.map((i, k) => (k + 1) + ') ' + i[0] + (i[1] ? ' ' + i[1] : '')).join('\n'), 'EXP. DATE\n' + m.items.map(i => i[2] || '').join('\n')]);
+          }
+          function exportLogX() {
+            const Q = qName(view.lq), list = S.mlog.filter(m => qOf(m.d) === view.lq).sort((a, b) => a.d.localeCompare(b.d));
+            const rows = [{ s: 6, cells: ['MEDICAL LOG', 'S.S./M.V. ' + S.ship.replace(/_/g, ' '), null, 'Quarter beginning ' + Q.from + ' ' + Q.y + ', ending ' + Q.to + ' ' + Q.y] }, { s: 1, cells: ['DATE', 'NAME', 'RATING', 'DESCRIPTION OF CASE', 'TREATMENT GIVEN'] }];
+            logRows(list).forEach(r => rows.push({ s: 3, cells: r }));
+            saveBytes(S.ship + '-Medical-log-' + Q.txt.replace(/[^\w]+/g, '-') + '.xlsx', xlsx([{ name: 'Medical log', widths: [10, 26, 8, 60, 50], rows, nofilter: 1, freeze: 2 }]));
+          }
+          function exportLogDoc() {
+            const Q = qName(view.lq), list = S.mlog.filter(m => qOf(m.d) === view.lq).sort((a, b) => a.d.localeCompare(b.d));
+            const W = [1300, 2500, 900, 5600, 4600];
+            const p = (t, o) => { o = o || {}; return String(t == null ? '' : t).split('\n').map(line => '<w:p><w:pPr><w:spacing w:after="0"/>' + (o.c ? '<w:jc w:val="center"/>' : '') + '</w:pPr><w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/>' + (o.b ? '<w:b/>' : '') + '<w:sz w:val="' + (o.sz || 19) + '"/></w:rPr><w:t xml:space="preserve">' + xe(line) + '</w:t></w:r></w:p>').join(''); };
+            const cell = (t, w, o) => '<w:tc><w:tcPr><w:tcW w:w="' + w + '" w:type="dxa"/>' + (o && o.sh ? '<w:shd w:val="clear" w:fill="D9D9D9"/>' : '') + '</w:tcPr>' + p(t, o) + '</w:tc>';
+            const row = (cells, o) => '<w:tr>' + (o && o.h ? '<w:trPr><w:tblHeader/></w:trPr>' : '') + cells.map((c, i) => cell(c, W[i], o)).join('') + '</w:tr>';
+            const b = 'w:val="single" w:sz="6" w:color="000000"';
+            const tbl = '<w:tbl><w:tblPr><w:tblW w:w="14900" w:type="dxa"/><w:tblBorders><w:top ' + b + '/><w:left ' + b + '/><w:bottom ' + b + '/><w:right ' + b + '/><w:insideH ' + b + '/><w:insideV ' + b + '/></w:tblBorders><w:tblCellMar><w:left w:w="80" w:type="dxa"/><w:right w:w="80" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>' + W.map(w => '<w:gridCol w:w="' + w + '"/>').join('') + '</w:tblGrid>' +
+              row(['DATE', 'NAME', 'RATING', 'DESCRIPTION OF CASE', 'TREATMENT GIVEN'], { b: 1, c: 1, sh: 1, h: 1 }) + logRows(list).map(r => row(r)).join('') + '</w:tbl>';
+            const body = p('MEDICAL LOG', { b: 1, c: 1, sz: 28 }) + p('S.S./M.V. ' + S.ship.replace(/_/g, ' ') + '        Quarter Beginning ' + Q.from + ' ' + Q.y + '        Ending ' + Q.to + ' ' + Q.y, { b: 1, sz: 21 }) + p(' ') + tbl + p(' ') +
+              p('Complete in Duplicate                                                                                                                  ____________________  MASTER', { sz: 18 });
+            saveBytes(S.ship + '-Medical-log-' + Q.txt.replace(/[^\w]+/g, '-') + '.docx', docx(body, true));
+          }
+          function docx(body, landscape) {
+            const sect = landscape ? '<w:sectPr><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/><w:pgMar w:top="850" w:right="850" w:bottom="850" w:left="850" w:header="400" w:footer="400" w:gutter="0"/></w:sectPr>'
+              : '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1000" w:right="1000" w:bottom="1000" w:left="1000" w:header="400" w:footer="400" w:gutter="0"/></w:sectPr>';
+            return zip([
+              ['[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'],
+              ['_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'],
+              ['word/document.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' + body + sect + '</w:body></w:document>']
+            ]);
+          }
+
+          /* ---------------- events for the new modules ---------------- */
+          document.addEventListener('click', e => {
+            const t = e.target.closest('[data-m]'); if (!t) return;
+            const d = t.dataset, m = d.m, id = d.id;
+            if (t.tagName === 'INPUT' && m !== 'incsel') return;
+            if (m === 'back') { view.sub = null; return go(1); }
+            if (m === 'alc' || m === 'inc') { view.tab = 1; view.sub = m; view.incSel = null; closeModal(); render(); return window.scrollTo(0, 0); }
+            // alcohol
+            if (m === 'alced') return alcEdit(id);
+            if (m === 'alcadd') return alcEdit('');
+            if (m === 'ast') { const i = $('aq'); i.value = Math.max(0, (+i.value || 0) + +d.v); return; }
+            if (m === 'alcsave') return alcSave(id);
+            if (m === 'alcdel') { if (!confirmTwice('ad' + id, 'Tap again to delete the alcohol line')) return; const a = S.alc.find(x => x.id === id); S.alc = S.alc.filter(x => x.id !== id); S.log.unshift({ t: Date.now(), c: 'ALCOHOL', n: a ? a.n : '', e: '', q: 0, a: 'alcohol', note: 'deleted' }); save(); closeModal(); return renderKeep(); }
+            if (m === 'alcunlink') { const a = S.alc.find(x => x.id === id); a.bid = ''; save(); return renderKeep(); }
+            if (m === 'alcfix') {
+              const a = S.alc.find(x => x.id === id), b = S.batches.find(x => x.id === a.bid);
+              if (d.to === 'inv') { logIt(b, 'corrected', 'qty ' + b.q + '→' + a.q + ' (alcohol count)'); b.q = a.q; b.chk = Date.now(); } else { a.q = b.q; a.chk = Date.now(); }
+              save(); toast('Fixed ✓'); return renderKeep();
+            }
+            if (m === 'alclink') { ed2.bid = id; const b = S.batches.find(x => x.id === id); $('alr').innerHTML = '<div class="hint good">Linked: ' + esc(b.c + ' ' + b.n) + '</div>'; return; }
+            if (m === 'alcx') return exportAlc();
+            if (m === 'alcdate') { S.alcDate = isoOf(today()); save(); return renderKeep(); }
+            // checks
+            if (m === 'ck') { view.ck = d.v; return renderKeep(); }
+            if (m === 'ckf') { view.ckf = d.v; return renderKeep(); }
+            if (m === 'eyeed') return eyeEdit(id);
+            if (m === 'eyeadd') return eyeEdit('');
+            if (m === 'sst') { const i = $('sq'); i.value = Math.max(0, (+i.value || 0) + +d.v); return; }
+            if (m === 'seal') { ed2.seal = d.v; document.querySelectorAll('[data-m="seal"]').forEach(x => x.classList.toggle('on', x.dataset.v === d.v)); return; }
+            if (m === 'eyesave') return eyeSave(id);
+            if (m === 'eyedel') { if (!confirmTwice('ed' + id, 'Tap again to delete the station')) return; S.eye = S.eye.filter(x => x.id !== id); save(); closeModal(); return renderKeep(); }
+            if (m === 'eyeall') {
+              const rest = S.eye.filter(s => s.chk < S.insp), bad = rest.filter(s => s.bad || !s.e);
+              if (!confirmTwice('ea', 'Tap again: mark ' + (rest.length - bad.length) + ' stations checked' + (bad.length ? ' (' + bad.length + ' with wrong date left)' : ''))) return;
+              rest.filter(s => !(s.bad || !s.e)).forEach(s => { s.chk = Date.now(); }); S.inspDone = Date.now(); save(); toast('Checked ✓'); return renderKeep();
+            }
+            if (m === 'eyex') return exportEye();
+            if (m === 'kited') return kitEdit(id);
+            if (m === 'kitadd') return kitEdit('');
+            if (m === 'kitrow') { ed2.items.push({ n: '', q: 1, e: '' }); $('kitrows').innerHTML = kitEdit.rowsH(); return; }
+            if (m === 'kitrm') { ed2.items.splice(+d.v, 1); $('kitrows').innerHTML = kitEdit.rowsH(); return; }
+            if (m === 'kitsave') return kitSave(id);
+            if (m === 'kitdel') { if (!confirmTwice('kd' + id, 'Tap again to delete the kit')) return; S.kits = S.kits.filter(x => x.id !== id); save(); closeModal(); return renderKeep(); }
+            if (m === 'kitx') return exportKits();
+            if (m === 'newinsp') { if (!confirmTwice('ni', 'Tap again to start a new inspection')) return; S.insp = Date.now(); save(); toast('New inspection started'); return renderKeep(); }
+            // incinerate
+            if (m === 'incwin') { S.incForm.win = +d.v; view.incSel = null; save(); return renderKeep(); }
+            if (m === 'incsel') { view.incSel[id] = t.checked ? 1 : 0; return renderKeep(); }
+            if (m === 'incmode') { S.incForm.mode = d.v; save(); return renderKeep(); }
+            if (m === 'incman') return modal('<h2>Add item by hand</h2><label class="f">Medicine / item</label><input class="t" id="mn"><div class="row"><div><label class="f">Quantity</label><input class="t" id="mq" inputmode="numeric"></div><div><label class="f">Expiry</label><input class="t" id="me"></div></div><label class="f">Reason</label><input class="t" id="mw" value="damaged"><button class="btn pri" data-m="incmanok" style="margin-top:12px">Add</button>');
+            if (m === 'incmanok') { const n = $('mn').value.trim(); if (!n) return toast('Enter name'); const e = parseExp($('me').value); view.incMan.push({ n, q: $('mq').value.trim(), e: e && e !== '-' ? e : '', why: $('mw').value.trim() }); closeModal(); return renderKeep(); }
+            if (m === 'incmanrm') { view.incMan.splice(+d.v, 1); return renderKeep(); }
+            if (m === 'incgo') { view.incDate = $('incd').value; return incGo(); }
+            if (m === 'incre') return exportCert(S.inc[+d.v]);
+            // log
+            if (m === 'lq') { view.lq += +d.v; return renderKeep(); }
+            if (m === 'logcase') return logCase('');
+            if (m === 'logopen') return logCase(id);
+            if (m === 'logsave') return logSave(id);
+            if (m === 'logdel') {
+              if (!confirmTwice('ld' + id, 'Tap again to delete the entry')) return;
+              const en = S.mlog.find(x => x.id === id);
+              if (en && en.used) en.used.forEach(u => { const b = S.batches.find(x => x.id === u.bid); if (b) { b.q += u.q; logIt(b, 'returned', u.q + ' units – log entry deleted'); } });
+              S.mlog = S.mlog.filter(x => x.id !== id); save(); closeModal(); return renderKeep();
+            }
+            if (m === 'lmadd') { const b = S.batches.find(x => x.id === id); const ex = ed2.used.find(u => u.bid === id); if (ex) ex.q++; else ed2.used.push({ bid: b.id, c: b.x ? '' : b.c, n: b.n, e: b.e, q: 1 }); $('lmq').value = ''; $('lmr').innerHTML = ''; return logUsedR(); }
+            if (m === 'lust') { const u = ed2.used[+d.k]; u.q = Math.max(0, u.q + +d.v); return logUsedR(); }
+            if (m === 'logdoc') return exportLogDoc();
+            if (m === 'logx') return exportLogX();
+          });
+          document.addEventListener('input', e => {
+            const t = e.target, id = t.id;
+            if (id === 'alq') {
+              const q = t.value.trim(), el = $('alr'); if (!q) { el.innerHTML = ''; return; }
+              const codes = new Set(search(q).slice(0, 20).map(i => i.c)), words = norm(q).split(' ').filter(Boolean);
+              el.innerHTML = S.batches.filter(b => (codes.has(b.c) && !b.x) || textMatch(b.n, words)).slice(0, 10).map(b => '<button class="btn" data-m="alclink" data-id="' + b.id + '"><b>' + esc(b.x ? 'EXTRA' : b.c) + '</b> ' + esc(b.n) + '<small>qty ' + b.q + ' · exp ' + esc(fmtD(b.e)) + '</small></button>').join('');
+            } else if (id === 'ae' || id === 'se') {
+              const p = parseExp(t.value), h = $(id + 'h'); if (h) { h.className = 'hint ' + (p === null ? 'bad' : 'good'); h.textContent = p === null ? 'Not a date' : p && p !== '-' ? fmtD(p) : ''; }
+            } else if (id === 'lmq') logMedPick();
+            else if (t.dataset.if) { S.incForm[t.dataset.if] = t.value; save(); }
+            else if (t.dataset.ki != null) { const it = ed2.items[+t.dataset.ki]; if (t.dataset.kf === 'e') it.ex = t.value; else it[t.dataset.kf] = t.dataset.kf === 'q' ? t.value : t.value; }
+            else if (t.dataset.lu != null) { ed2.used[+t.dataset.lu].q = Math.max(0, +t.value || 0); }
+          });
+
           /* ---------- self-update (same as Maintenance Camera) ---------- */
           let upd = { latest: 0, busy: false, lastCheck: 0 };
           function myBuild() { try { return HAS && Android.appVersion ? +Android.appVersion() : 0; } catch (e) { return 0; } }
@@ -953,13 +1435,14 @@ jobs:
           window.onResumeApp = function () { if (Date.now() - upd.lastCheck > 3600e3) checkUpdate(false); };
           window.handleBack = function () {
             if ($('ov').classList.contains('show')) { closeModal(); return true; }
+            if (view.sub) { view.sub = null; render(); window.scrollTo(0, 0); return true; }
             if (view.tab !== 0) { go(0); return true; }
             if ($('q').value) { $('q').value = ''; renderList(); return true; }
             if (view.f !== 'all' || view.loc) { view.f = 'all'; view.loc = ''; render(); return true; }
             return false;
           };
 
-          load(); if (!S.narc0) { seedNarc(); save(); } render();
+          load(); if (!S.narc0) { seedNarc(); save(); } if (!S.v3) { seedV3(); save(); } render();
           if (!S.helpSeen) help();
           (function () {
             const b = myBuild();
