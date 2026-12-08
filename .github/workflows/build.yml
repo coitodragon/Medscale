@@ -157,6 +157,8 @@ jobs:
           .chip{flex:none;border:1px solid var(--line);background:#fff;border-radius:16px;padding:6px 11px;font-size:14px;color:var(--ink);white-space:nowrap}
           .chip.on{background:var(--ink);color:#fff;border-color:var(--ink)}
           .chip.loc.on{background:var(--blue);border-color:var(--blue)}
+          .chip.pchip{padding:8px 12px;font-size:15px}.chip.pchip.on{background:#e3edf9;color:var(--ink);border-color:var(--blue)}
+          .segok{border-color:var(--grn)}.segok button{color:var(--grn)}.segok button.on{background:var(--grn);color:#fff}.segok button.bad{color:var(--red)}.segok button.bad.on{background:var(--red);color:#fff}
           .chip b{font-weight:700}
           #locs .lbl{flex:none;font-size:13px;color:var(--muted);align-self:center}
           #upd{display:none;margin:10px 12px 0;background:#fff4d6;border:1px solid #f0c75e;border-radius:12px;padding:10px 12px;align-items:center;gap:10px;font-size:15px}
@@ -208,7 +210,8 @@ jobs:
           label.f{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
           input.t,select.t,textarea.t{width:100%;font-size:18px;padding:10px;border:1px solid #c5ccd6;border-radius:9px;background:#fff;color:var(--ink)}
           .hint{font-size:13px;margin-top:4px;min-height:17px}
-          .hint.bad{color:var(--red)}.hint.good{color:var(--grn)}
+          .hint.bad{color:var(--red)}.hint.good{color:var(--grn)}.hint.warn{color:var(--amb)}
+          button.chk{background:#fff;padding:0;position:relative;cursor:pointer}button.chk::after{content:'';position:absolute;inset:-10px}.b.ok button.chk{background:var(--grn)}
           .stepper{display:flex;gap:6px}.stepper input{text-align:center;font-weight:800}
           .stepper button{width:54px;font-size:22px;border:1px solid #c5ccd6;background:#f4f6f9;border-radius:9px}
           .chips{display:flex;flex-wrap:wrap;gap:6px}
@@ -227,7 +230,7 @@ jobs:
           </head>
           <body>
           <header>
-            <h1>💊 Med Scale <small id="ship"></small></h1>
+            <h1><span id="hicon">💊</span> <span id="htitle">Med Scale</span> <small id="ship"></small></h1>
             <div id="prog"></div>
             <div id="qwrap"><input id="q" type="search" placeholder="IMGS number or drug name…" autocomplete="off" autocapitalize="off" spellcheck="false"><button id="qx" aria-label="Clear">×</button></div>
           </header>
@@ -396,9 +399,11 @@ jobs:
             $('ship').textContent = S.ship;
             const all = S.batches, done = all.filter(b => b.chk >= S.count).length;
             const pct = all.length ? Math.round(done * 100 / all.length) : 0;
-            $('prog').innerHTML = '<span>Checked ' + done + '/' + all.length + '</span><div class="bar"><i style="width:' + pct + '%"></i></div><span>' + pct + '%</span>';
+            if (view.tab !== 3) $('prog').innerHTML = '<span>Checked ' + done + '/' + all.length + '</span><div class="bar"><i style="width:' + pct + '%"></i></div><span>' + pct + '%</span>';
             $('qwrap').style.display = view.tab === 0 ? '' : 'none';
-            $('prog').style.display = view.tab === 0 || view.tab === 2 ? '' : 'none';
+            $('prog').style.display = view.tab === 0 || view.tab === 2 || view.tab === 3 ? '' : 'none';
+            $('htitle').textContent = view.tab === 3 ? 'Check-points' : 'Med Scale'; $('hicon').textContent = view.tab === 3 ? '✅' : '💊';
+            if (view.tab === 3) { const H = eyeHeader(); $('prog').innerHTML = '<span>' + esc(H.sub) + '</span><div class="bar"><i style="width:' + H.pct + '%"></i></div>'; }
             $('locs').style.display = $('flt').style.display = view.tab === 0 ? '' : 'none';
             [0, 1, 2, 3, 4].forEach(k => $('n' + k).classList.toggle('on', view.tab === k));
             if (view.tab === 1) return view.sub === 'alc' ? renderAlc() : view.sub === 'inc' ? renderInc() : renderMore();
@@ -442,7 +447,7 @@ jobs:
           }
           function bHtml(b) {
             const ok = b.chk >= S.count;
-            return '<div class="b' + (ok ? ' ok' : '') + '" data-b="' + b.id + '"><span class="chk">' + (ok ? '✓' : '') + '</span>' +
+            return '<div class="b' + (ok ? ' ok' : '') + '" data-b="' + b.id + '"><button class="chk tick" data-tick="' + b.id + '" aria-label="' + (ok ? 'Untick' : 'Tick') + '">' + (ok ? '✓' : '') + '</button>' +
               '<span class="nm">' + (b.ctl ? '🔒 ' : '') + esc(b.n) + (changed(b) ? '<span class="tagm">' + (b.o ? 'EDIT' : 'NEW') + '</span>' : '') +
               '<div class="meta">' + (b.b ? 'Batch ' + esc(b.b) + ' · ' : '') + (b.loc ? '📍' + esc(b.loc) : 'no place') + '</div></span>' +
               '<span class="exp ' + expCls(b.e) + '">' + expTxt(b.e) + '</span><span class="q">' + b.q + '</span></div>';
@@ -644,6 +649,12 @@ jobs:
           const xe = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '');
           function colL(i) { let s = ''; i++; while (i) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = (i - m - 1) / 26; } return s; }
           /** sheets: [{name, widths:[..], rows:[{s:styleIdx, cells:[v | {v,s}]}]}]  styles: 0 normal,1 title,2 item,3 batch,4 changed,5 expired,6 bold */
+          /** row option m:1 = merge the row from its first filled cell to the last column (titles, long sentences) */
+          function mergeXml(sh) {
+            const last = sh.widths.length - 1, ms = [];
+            sh.rows.forEach((r, i) => { if (!r.m) return; let f = r.cells.findIndex(v => v != null && v !== ''); if (f < 0) f = 0; const to = r.mTo != null ? r.mTo : last; if (to > f) ms.push(colL(f) + (i + 1) + ':' + colL(to) + (i + 1)); });
+            return ms.length ? '<mergeCells count="' + ms.length + '">' + ms.map(x => '<mergeCell ref="' + x + '"/>').join('') + '</mergeCells>' : '';
+          }
           function xlsx(sheets) {
             const sx = sheets.map(sh => {
               const rows = sh.rows.map((r, ri) => '<row r="' + (ri + 1) + '">' + r.cells.map((v, ci) => {
@@ -653,17 +664,17 @@ jobs:
                 if (typeof o.v === 'number') return '<c r="' + ref + '" s="' + st + '"><v>' + o.v + '</v></c>';
                 return '<c r="' + ref + '" s="' + st + '" t="inlineStr"><is><t xml:space="preserve">' + xe(o.v) + '</t></is></c>';
               }).join('') + '</row>').join('');
-              return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+              return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>' +
                 '<sheetViews><sheetView workbookViewId="0">' + ((sh.freeze == null ? 1 : sh.freeze) ? '<pane ySplit="' + (sh.freeze == null ? 1 : sh.freeze) + '" topLeftCell="A' + ((sh.freeze == null ? 1 : sh.freeze) + 1) + '" activePane="bottomLeft" state="frozen"/>' : '') + '</sheetView></sheetViews>' +
                 '<cols>' + sh.widths.map((w, i) => '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>').join('') + '</cols>' +
-                '<sheetData>' + rows + '</sheetData>' + (sh.rows.length > 1 && !sh.nofilter ? '<autoFilter ref="A1:' + colL(sh.widths.length - 1) + sh.rows.length + '"/>' : '') + '</worksheet>';
+                '<sheetData>' + rows + '</sheetData>' + (sh.rows.length > 1 && !sh.nofilter ? '<autoFilter ref="A1:' + colL(sh.widths.length - 1) + sh.rows.length + '"/>' : '') + mergeXml(sh) + '<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="' + (sh.widths.reduce((a, b) => a + b, 0) > 115 ? 'landscape' : 'portrait') + '" fitToWidth="1" fitToHeight="0"/></worksheet>';
             });
             const fills = ['FFCED9E4', 'FFFCFCFC', 'FFC6EFCE', 'FFFFC7CE', 'FF7A7A7A', 'FFFFF2CC'];
             const styles = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
-              '<fonts count="3"><font><sz val="10"/><name val="Arial"/></font><font><b/><sz val="10"/><name val="Arial"/></font><font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Arial"/></font></fonts>' +
+              '<fonts count="4"><font><sz val="10"/><name val="Arial"/></font><font><b/><sz val="10"/><name val="Arial"/></font><font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Arial"/></font><font><b/><sz val="12"/><name val="Arial"/></font></fonts>' +
               '<fills count="8"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>' + fills.map(f => '<fill><patternFill patternType="solid"><fgColor rgb="' + f + '"/><bgColor indexed="64"/></patternFill></fill>').join('') + '</fills>' +
               '<borders count="2"><border/><border><left style="thin"><color rgb="FFBFBFBF"/></left><right style="thin"><color rgb="FFBFBFBF"/></right><top style="thin"><color rgb="FFBFBFBF"/></top><bottom style="thin"><color rgb="FFBFBFBF"/></bottom></border></borders>' +
-              '<cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="8">' +
+              '<cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="11">' +
               '<xf xfId="0" fontId="0" fillId="0" borderId="0"/>' +
               '<xf xfId="0" fontId="2" fillId="6" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>' +
               '<xf xfId="0" fontId="1" fillId="2" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>' +
@@ -672,6 +683,9 @@ jobs:
               '<xf xfId="0" fontId="0" fillId="5" borderId="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>' +
               '<xf xfId="0" fontId="1" fillId="0" borderId="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>' +
               '<xf xfId="0" fontId="0" fillId="7" borderId="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>' +
+              '<xf xfId="0" fontId="3" fillId="0" borderId="0" applyFont="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>' +
+              '<xf xfId="0" fontId="0" fillId="0" borderId="0" applyAlignment="1"><alignment vertical="center"/></xf>' +
+              '<xf xfId="0" fontId="1" fillId="0" borderId="0" applyFont="1" applyAlignment="1"><alignment vertical="center"/></xf>' +
               '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
             const files = [
               ['[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' + sx.map((_, i) => '<Override PartName="/xl/worksheets/sheet' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>').join('') + '</Types>'],
@@ -867,10 +881,11 @@ jobs:
           }
 
           document.addEventListener('click', e => {
-            const t = e.target.closest('[data-b],[data-add],[data-item],[data-f],[data-setloc],[data-locf],[data-more],[data-newx],[data-edloc],[data-st],[data-ust],[data-use],[data-dup],[data-delb],[data-x],[data-pickloc],[data-ctl],[data-dir],[data-today],[data-addn],[data-narcadd],[data-narcall],#esave');
+            const t = e.target.closest('[data-b],[data-add],[data-item],[data-f],[data-setloc],[data-locf],[data-more],[data-newx],[data-edloc],[data-st],[data-ust],[data-use],[data-dup],[data-delb],[data-x],[data-pickloc],[data-ctl],[data-dir],[data-today],[data-addn],[data-narcadd],[data-narcall],[data-tick],#esave');
             if (!t) return;
             const d = t.dataset;
             if (t.id === 'esave') return edSave();
+            if (d.tick) { const b = S.batches.find(x => x.id === d.tick); if (!b) return; if (b.chk >= S.count) { b.chk = 0; toast('Unticked'); } else { b.chk = Date.now(); if (!b.loc) b.loc = S.loc; toast('Checked ✓'); } save(); return renderKeep(); }
             if (d.b) return openBatch(d.b);
             if (d.add) return newBatch(d.add);
             if (d.item) { const bs = batchesOf(d.item); if (bs.length === 1) openBatch(bs[0].id); else if (!bs.length) newBatch(d.item); return; }
@@ -961,6 +976,15 @@ jobs:
             { t: 'inc', d: '2026-11-13', items: [['AMINOPHYLLINE 400mg', '48 pcs', 'Nov-2026'], ['PARAFFIN GAUZE DRESSING 10x10', '20 pcs', 'Nov-2026'], ['Hypodermic Intramuscular Needle Luer connection', '', 'Nov-2026'], ['Plaster of Paris 6cm x 2.7m', '', 'Nov-2026'], ['Alcohol (70%) Skin Swabs', '300 pcs', 'Nov-2026']] },
             { t: 'inc', d: '2026-11-26', items: [['PROMETHAZINE HCL SUPPOSITORIES 25mg', '10 pcs', '30-Nov-2026'], ['GLYCEROL SUPP. BP', '12 pcs', '1-Dec-2026'], ['LIDOCAINE CATHETER GEL 11ml', '6 pcs', '1-Dec-2026'], ['PREDNISONE TABS 5mg (100)', '100 pcs', '30-Nov-2026'], ['HYPODERMIC INTRAMUSCULAR NEEDLE', '20 pcs', '1-Dec-2026']] }
           ];
+          const KIT_SEED = [['Bridge', '2027-04-30'], ['CCR', '2028-04-30'], ['Hospital', '2027-04-30'], ['Galley', '2027-04-30'], ['ECR', '2027-04-30'], ['Engine Workshop', '2027-04-01'],
+            ['PORT L/B', '2027-07-01'], ['STBD L/B', '2027-07-01'], ['Chemical Locker', '2027-04-01'], ['Paint Store', '2027-04-01'], ['Forcastle Store', '2027-01-01'], ['Helicopter Equipm.', '2027-04-01'], ['Citadel', '2028-04-30']];
+          function seedKits() {
+            if (!S.kits || !S.kits.length || S.kits.some(k => k.items)) S.kits = KIT_SEED.map(([loc, e]) => ({ id: uid(), loc, req: 1, q: 1, e, rem: 'Satisfactory', last: '2026-11-26', chk: 0 }));
+            if (S.kitNote == null) S.kitNote = 'Spare first aid kit are kept in Hospital';
+            if (!S.inspK) S.inspK = Date.parse('2026-11-26');
+            (S.eye || []).forEach(x => { if (!x.last) x.last = '2026-11-15'; });
+            S.kitsV2 = 1;
+          }
           function seedV3() {
             if (!S.alc) {
               S.alc = ALC_SEED.map(([n, t, a, ml, q, e, link]) => {
@@ -971,7 +995,7 @@ jobs:
               S.alcDate = '2026-11-12';
             }
             if (!S.eye) {
-              S.eye = EYE_SEED.map(([loc, q, e, ppe, rem]) => ({ id: uid(), loc, q, e: e[0] === '?' ? '' : e, bad: e[0] === '?' ? e.slice(1) : '', ppe: !!ppe, ppeOk: !!ppe, seal: 'GOOD', imo: true, rem: rem ? 'IMO Symbols in Place; ' + rem : 'IMO Symbols in Place', chk: 0 }));
+              S.eye = EYE_SEED.map(([loc, q, e, ppe, rem]) => ({ id: uid(), loc, q, e: e[0] === '?' ? '' : e, bad: e[0] === '?' ? e.slice(1) : '', ppe: !!ppe, ppeItems: ppe ? { apron: true, face: true, gloves: true } : {}, seal: 'GOOD', imo: true, rem: rem ? 'IMO Symbols in Place; ' + rem : 'IMO Symbols in Place', chk: 0 }));
               S.kits = []; S.insp = Date.parse('2026-11-15'); S.inspDone = Date.parse('2026-11-15');
             }
             if (!S.mlog) S.mlog = MLOG_SEED.map(m => Object.assign({ id: uid() }, m));
@@ -1072,107 +1096,165 @@ jobs:
           }
           function exportAlc() {
             const T = alcTotals();
-            const rows = [{ s: 6, cells: ['Alcohol & alcohol-based products inventory'] }, { s: 0, cells: ['Date: ' + fmtD(S.alcDate) + ' · ' + S.ship.replace(/_/g, ' ')] },
+            const rows = [{ s: 8, m: 1, cells: ['Alcohol & alcohol-based products inventory'] }, { s: 9, m: 1, cells: ['Date: ' + fmtD(S.alcDate) + ' · ' + S.ship.replace(/_/g, ' ')] },
               { s: 1, cells: ['No.', 'Item', 'Product type', 'Alcohol type', 'Unit size (ml)', 'Qty (pcs)', 'Total volume (L)', 'Expiry'] }];
             S.alc.forEach((a, k) => { const st = dOf(a.e) && days(a.e) < 0 ? 5 : (!a.e || !a.a) ? 7 : 3; rows.push({ s: st, cells: [k + 1, a.n, a.t, a.a, a.ml, a.q, Math.round(alcL(a) * 1000) / 1000, a.e ? fmtD(a.e) : ''] }); });
             rows.push({ s: 6, cells: [null, 'TOTAL', null, null, null, T.pcs, Math.round(T.all * 100) / 100] });
             rows.push({ s: 3, cells: [null, 'of which ethanol products (L)', null, null, null, null, Math.round(T.eth * 100) / 100] });
             rows.push({ s: 3, cells: [null, 'of which isopropanol products (L)', null, null, null, null, Math.round(T.iso * 100) / 100] });
             rows.push({ s: 3, cells: [null, 'of which expired (L)', null, null, null, null, Math.round(T.exp * 100) / 100] });
-            rows.push({ s: 0, cells: ['Yellow = verify on board (no expiry / type), red = expired. 1 kg gel counted as ≈1 L.'] });
-            rows.push({ s: 0, cells: [] }, { s: 0, cells: [null, 'Checked by: ____________________', null, null, 'Master: ____________________'] });
-            saveBytes(S.ship + '-Alcohol-inventory-' + stamp() + '.xlsx', xlsx([{ name: 'Alcohol Inventory', widths: [6, 52, 20, 14, 12, 10, 14, 14], rows, nofilter: 1, freeze: 3 }]));
+            rows.push({ s: 9, m: 1, cells: ['Yellow = verify on board (no expiry / type), red = expired. 1 kg gel counted as ≈1 L.'] });
+            rows.push({ s: 0, cells: [] }, { s: 9, cells: [null, 'Checked by: ____________________', null, null, 'Master: ____________________'] });
+            saveBytes(S.ship + '-Alcohol-inventory-' + stamp() + '.xlsx', xlsx([{ name: 'Alcohol Inventory', widths: [6, 52, 20, 14, 12, 10, 14, 14], rows, nofilter: 1, freeze: 0 }]));
           }
 
           /* ---------------- Checks: eye wash + first aid kits ---------------- */
           function eyeExpCls(s) { return s.bad ? 'x' : expCls(s.e); }
+          function fmtShort(iso) { const d = dOf(iso); return d ? String(d.getDate()).padStart(2, '0') + ' ' + MON[d.getMonth()] + ' ' + String(d.getFullYear()).slice(2) : ''; }
+          function ppeAll(s) { const p = s.ppeItems || {}; return !!(p.apron && p.face && p.gloves); }
+          function eyeHeader() {
+            const kits = view.ck === 'kits', list = kits ? S.kits : S.eye, I = kits ? S.inspK : S.insp, done = list.filter(s => s.chk >= I).length;
+            const pct = list.length ? Math.round(done * 100 / list.length) : 0;
+            return { title: '✅ Check-points', sub: (kits ? 'First aid kits' : 'Eye wash') + ' · inspection started ' + new Date(I).toLocaleDateString('en-GB') + ' · ' + done + ' of ' + list.length + ' done', pct };
+          }
           function renderChecks() {
             const kits = view.ck === 'kits';
-            const list = kits ? S.kits : S.eye, done = list.filter(s => s.chk >= S.insp).length;
-            let h = '<div class="card" style="margin-top:4px"><b style="font-size:17px">✅ Check-points</b><div class="muted">Inspection started ' + new Date(S.insp).toLocaleDateString('en-GB') + ' · ' + done + ' of ' + list.length + ' done</div>' +
-              '<div class="seg"><button data-m="ck" data-v="eye" class="' + (kits ? '' : 'on') + '">Eye wash (' + S.eye.length + ')</button><button data-m="ck" data-v="kits" class="' + (kits ? 'on' : '') + '">First aid kits (' + S.kits.length + ')</button></div></div>';
+            let h = '<div class="seg" style="margin-top:4px"><button data-m="ck" data-v="eye" class="' + (kits ? '' : 'on') + '">Eye wash (' + S.eye.length + ')</button><button data-m="ck" data-v="kits" class="' + (kits ? 'on' : '') + '">First aid kits' + (S.kits.length ? ' (' + S.kits.length + ')' : '') + '</button></div>';
             if (!kits) {
               const f = view.ckf || 'all';
-              const F = [['all', 'All', S.eye.length], ['todo', 'Not checked', S.eye.filter(s => s.chk < S.insp).length], ['soon', '≤' + S.warn + ' days', S.eye.filter(s => { const n = days(s.e); return n !== null && n <= S.warn; }).length], ['bad', 'Wrong date / broken', S.eye.filter(s => s.bad || !s.e || s.seal !== 'GOOD').length]];
-              h += '<div class="chips" style="margin:6px 0">' + F.map(([k, t, n]) => '<button class="chip' + (f === k ? ' on' : '') + '" data-m="ckf" data-v="' + k + '">' + t + (k === 'all' ? '' : ' <b>' + n + '</b>') + '</button>').join('') + '</div><div class="item">';
+              const isBad = s => s.bad || !s.e || s.seal !== 'GOOD' || (s.ppe && !ppeAll(s));
+              const F = [['all', 'All', 0], ['todo', 'Not checked', S.eye.filter(s => s.chk < S.insp).length], ['soon', '≤' + S.warn + ' days', S.eye.filter(s => { const n = days(s.e); return n !== null && n <= S.warn; }).length], ['bad', 'Wrong date', S.eye.filter(isBad).length]];
+              h += '<div class="chips" style="margin:8px 0">' + F.map(([k, t, n]) => '<button class="chip' + (f === k ? ' on' : '') + '" data-m="ckf" data-v="' + k + '">' + t + (k === 'all' ? '' : ' <b>' + n + '</b>') + '</button>').join('') + '</div><div class="item">';
+              let shown = 0;
               S.eye.forEach((s, k) => {
                 const n = days(s.e);
                 if (f === 'todo' && s.chk >= S.insp) return;
                 if (f === 'soon' && !(n !== null && n <= S.warn)) return;
-                if (f === 'bad' && !(s.bad || !s.e || s.seal !== 'GOOD')) return;
-                const ok = s.chk >= S.insp;
-                h += '<div class="b' + (ok ? ' ok' : '') + '" data-m="eyeed" data-id="' + s.id + '"><span class="chk">' + (ok ? '✓' : '') + '</span><span class="nm"><b>' + (k + 1) + '.</b> ' + esc(s.loc) + (s.q > 1 ? ' ×' + s.q : '') +
-                  '<div class="meta">Seal ' + esc(s.seal) + (s.ppe ? ' · PPE ' + (s.ppeOk ? 'OK' : '<b style="color:var(--red)">missing</b>') : '') + (s.bad ? ' · <b style="color:var(--red)">fix date (' + esc(s.bad) + ')</b>' : '') + '</div></span>' +
-                  chip(eyeExpCls(s), s.bad ? 'wrong' : s.e ? fmtMY(s.e) : '?') + '</div>';
+                if (f === 'bad' && !isBad(s)) return;
+                shown++;
+                const ok = s.chk >= S.insp, cls = eyeExpCls(s);
+                const extra = (s.bad || !s.e ? ' <b style="color:var(--red)">· fix date</b>' : '') + (s.seal !== 'GOOD' ? ' <b style="color:var(--red)">· seal broken</b>' : '') + (s.ppe && !ppeAll(s) ? ' <b style="color:var(--red)">· PPE missing</b>' : '');
+                h += '<div class="b' + (ok ? ' ok' : '') + '" data-m="eyeed" data-id="' + s.id + '" style="padding:9px 11px"><button class="chk tick" data-m="tick" data-k="eye" data-id="' + s.id + '" aria-label="' + (ok ? 'Untick' : 'Tick') + '">' + (ok ? '✓' : '') + '</button>' +
+                  '<span class="nm" style="font-size:14px">' + (k + 1) + '. ' + esc(s.loc) + (s.q > 1 ? ' ×' + s.q : '') + (s.ppe ? ' <span class="muted">· PPE</span>' : '') + extra + '</span>' +
+                  '<span class="exp ' + cls + '" style="font-size:12.5px">' + esc(s.bad ? s.bad : s.e ? fmtShort(s.e) : '?') + '</span></div>';
               });
+              if (!shown) h += '<div class="empty">Nothing here ✓</div>';
               h += '<button class="addb" data-m="eyeadd">+ add eye wash station</button></div>' +
                 '<button class="btn ok" data-m="eyeall">✓ Mark the rest checked – all GOOD</button>' +
-                '<button class="btn pri" data-m="eyex">📤 Eye Wash Stations report (.xlsx)</button>';
+                '<button class="btn pri" data-m="eyex">Eye Wash Stations report (.xlsx)</button>';
             } else {
-              h += '<div class="item">';
-              if (!S.kits.length) h += '<div class="empty">No first aid kits yet.<br>Add each kit with its place and contents.</div>';
+              const f = view.ckfk || 'all';
+              const F = [['all', 'All', 0], ['todo', 'Not checked', S.kits.filter(x => x.chk < S.inspK).length], ['soon', '≤' + S.warn + ' days', S.kits.filter(x => { const n = days(x.e); return n !== null && n <= S.warn; }).length], ['bad', 'Missing / not OK', S.kits.filter(x => x.q < x.req || !/^satisf/i.test(x.rem || '')).length]];
+              h += '<div class="chips" style="margin:8px 0">' + F.map(([k, t, n]) => '<button class="chip' + (f === k ? ' on' : '') + '" data-m="ckfk" data-v="' + k + '">' + t + (k === 'all' ? '' : ' <b>' + n + '</b>') + '</button>').join('') + '</div><div class="item">';
+              let shown = 0;
               S.kits.forEach((kt, k) => {
-                const ok = kt.chk >= S.insp, soon = kt.items.filter(i => dOf(i.e) && days(i.e) <= S.warn).length, first = kt.items.filter(i => dOf(i.e)).map(i => i.e).sort()[0];
-                h += '<div class="b' + (ok ? ' ok' : '') + '" data-m="kited" data-id="' + kt.id + '"><span class="chk">' + (ok ? '✓' : '') + '</span><span class="nm"><b>' + (k + 1) + '.</b> ' + esc(kt.loc) + '<div class="meta">' + kt.items.length + ' items' + (soon ? ' · <b style="color:var(--amb)">' + soon + ' expiring</b>' : '') + '</div></span>' + chip(first ? expCls(first) : 'n', first ? fmtMY(first) : '—') + '</div>';
+                const n = days(kt.e), bad = kt.q < kt.req || !/^satisf/i.test(kt.rem || '');
+                if (f === 'todo' && kt.chk >= S.inspK) return;
+                if (f === 'soon' && !(n !== null && n <= S.warn)) return;
+                if (f === 'bad' && !bad) return;
+                shown++;
+                const ok = kt.chk >= S.inspK;
+                h += '<div class="b' + (ok ? ' ok' : '') + '" data-m="kited" data-id="' + kt.id + '" style="padding:9px 11px"><button class="chk tick" data-m="tick" data-k="kit" data-id="' + kt.id + '" aria-label="' + (ok ? 'Untick' : 'Tick') + '">' + (ok ? '✓' : '') + '</button>' +
+                  '<span class="nm" style="font-size:14px">' + (k + 1) + '. ' + esc(kt.loc) + (kt.q !== kt.req ? ' <b style="color:var(--red)">· ' + kt.q + ' of ' + kt.req + '</b>' : '') + (!/^satisf/i.test(kt.rem || '') ? ' <b style="color:var(--red)">· ' + esc(kt.rem) + '</b>' : '') + '</span>' +
+                  '<span class="exp ' + (kt.e ? expCls(kt.e) : 'n') + '" style="font-size:12.5px">' + (kt.e ? fmtShort(kt.e) : '?') + '</span></div>';
               });
-              h += '<button class="addb" data-m="kitadd">+ add first aid kit</button></div>' + (S.kits.length ? '<button class="btn pri" data-m="kitx">📤 First aid kits report (.xlsx)</button>' : '');
+              if (!shown) h += '<div class="empty">Nothing here ✓</div>';
+              h += '<button class="addb" data-m="kitadd">+ add first aid kit</button></div>' +
+                '<div class="muted" style="margin:2px 4px 6px">Remarks: ' + esc(S.kitNote || '') + ' <a href="#" data-m="kitnote">edit</a></div>' +
+                '<button class="btn ok" data-m="kitall">✓ Mark the rest checked – Satisfactory</button>' +
+                '<button class="btn pri" data-m="kitx">First aid kit report (.xlsx)</button>';
             }
-            h += '<button class="btn" data-m="newinsp">🔄 Start new inspection<small>All check-points become “not checked”</small></button>';
+            h += '<button class="btn" data-m="newinsp">🔄 Start new inspection<small>All ' + (kits ? 'first aid kits' : 'eye wash stations') + ' become “not checked”</small></button>';
             $('main').innerHTML = h;
           }
+          function eyeHint(iso) {
+            if (iso === null) return ['bad', 'Not a date'];
+            if (!iso || iso === '-') return ['bad', 'Enter the date from the bottle'];
+            const n = days(iso);
+            if (n < 0) return ['bad', 'EXPIRED – replace the bottle'];
+            if (n <= S.warn) return ['warn', n + ' days left – order a new bottle'];
+            return ['good', fmtD(iso) + ' · ' + Math.round(n / 30.4) + ' months left'];
+          }
           function eyeEdit(id) {
-            const s = id ? S.eye.find(x => x.id === id) : { id: '', loc: '', q: 1, e: '', bad: '', ppe: false, ppeOk: false, seal: 'GOOD', imo: true, rem: 'IMO Symbols in Place' };
-            const k = S.eye.indexOf(s) + 1;
-            ed2 = { seal: s.seal, ppe: s.ppe };
-            modal('<div class="big">EYE WASH ' + (k || 'NEW') + '<small id="bigexp">' + esc(s.loc) + (s.e ? ' · EXP ' + fmtMY(s.e) : '') + '</small></div>' +
-              '<label class="f">Location</label><input class="t" id="sl" value="' + esc(s.loc) + '">' +
-              '<div class="row"><div><label class="f">Expiry date</label>' + dIn('se', s.e) + '<div class="hint" id="seh">' + (s.bad ? 'Was “' + esc(s.bad) + '” – no such date' : '') + '</div></div>' +
+            const s = id ? S.eye.find(x => x.id === id) : { id: '', loc: '', q: 1, e: '', bad: '', ppe: false, ppeItems: {}, seal: 'GOOD', imo: true, rem: 'IMO Symbols in Place' };
+            const k = S.eye.indexOf(s) + 1, P = s.ppeItems || {};
+            ed2 = { seal: s.seal, ppeItems: { apron: !!P.apron, face: !!P.face, gloves: !!P.gloves }, imo: s.imo, ppe: s.ppe };
+            const hint = eyeHint(s.e || null);
+            const pchip = (key, lbl, on) => '<button class="chip pchip' + (on ? ' on' : '') + '" data-m="ppe" data-v="' + key + '">' + (on ? '☑ ' : '☐ ') + lbl + '</button>';
+            modal('<div class="big">EYE WASH ' + (k || 'NEW') + '<small id="bigexp">' + esc(s.loc || 'new station') + (s.e ? ' · EXP ' + fmtMY(s.e) : '') + '</small></div>' +
+              '<div class="row"><div style="flex:1.5"><label class="f">Expiry date</label>' + dIn('se', s.e) + '<div class="hint ' + (s.bad ? 'bad' : hint[0]) + '" id="seh">' + (s.bad ? 'Was “' + esc(s.bad) + '” – no such date' : esc(hint[1])) + '</div></div>' +
               '<div><label class="f">Bottles</label><div class="stepper"><button data-m="sst" data-v="-1">−</button><input class="t" id="sq" inputmode="numeric" value="' + s.q + '"><button data-m="sst" data-v="1">+</button></div></div></div>' +
-              '<label class="f">Seal</label><div class="seg"><button data-m="seal" data-v="GOOD" class="' + (s.seal === 'GOOD' ? 'on' : '') + '">GOOD</button><button data-m="seal" data-v="BROKEN" class="' + (s.seal !== 'GOOD' ? 'on' : '') + '">Broken → replace</button></div>' +
-              '<label class="f"><input type="checkbox" id="sppe"' + (s.ppe ? ' checked' : '') + '> Protective equipment required here (apron, face shield, rubber gloves)</label>' +
-              '<label class="f"><input type="checkbox" id="sppeok"' + (s.ppeOk ? ' checked' : '') + '> PPE at location in good condition</label>' +
-              '<label class="f"><input type="checkbox" id="simo"' + (s.imo ? ' checked' : '') + '> IMO symbol in place</label>' +
+              '<label class="f">Seal</label><div class="seg segok"><button data-m="seal" data-v="GOOD" class="' + (s.seal === 'GOOD' ? 'on' : '') + '">GOOD</button><button data-m="seal" data-v="BROKEN" class="bad' + (s.seal !== 'GOOD' ? ' on' : '') + '">Broken → replace</button></div>' +
+              '<label class="f">Protective equipment at location</label><div class="chips" id="ppechips">' +
+                (s.ppe || !id ? pchip('apron', 'Apron', ed2.ppeItems.apron) + pchip('face', 'Face shield', ed2.ppeItems.face) + pchip('gloves', 'Rubber gloves', ed2.ppeItems.gloves) : '<span class="muted" style="align-self:center">Not required here</span>') +
+                pchip('imo', 'IMO symbol', ed2.imo) + '</div>' +
               '<label class="f">Remarks</label><input class="t" id="srem" value="' + esc(s.rem) + '">' +
-              '<button class="btn ok" data-m="eyesave" data-id="' + s.id + '" style="margin-top:12px">✓ Checked – save</button>' + (id ? '<button class="btn del" data-m="eyedel" data-id="' + s.id + '">Delete station</button>' : ''));
+              '<button class="btn ok" data-m="eyesave" data-id="' + s.id + '" style="margin-top:14px">✓ Checked – matches</button>' +
+              (id && s.chk >= S.insp ? '<button class="btn" data-m="tick" data-k="eye" data-id="' + s.id + '" style="text-align:center">Untick – not checked yet</button>' : '') +
+              '<details style="margin-top:6px"><summary class="muted" style="padding:8px 0">Station details (location, PPE required)</summary>' +
+              '<label class="f">Location</label><input class="t" id="sl" value="' + esc(s.loc) + '">' +
+              '<label class="f"><input type="checkbox" id="sppe"' + (s.ppe || !id ? ' checked' : '') + '> PPE required here (battery, chemical, paint, workshop areas)</label>' +
+              (id ? '<button class="btn del" data-m="eyedel" data-id="' + s.id + '">Delete station</button>' : '') + '</details>');
           }
           function eyeSave(id) {
-            const e = parseExp($('se').value); if (e === null || e === '') return toast('Enter a valid expiry date');
-            const v = { loc: $('sl').value.trim(), q: +$('sq').value || 0, e: e === '-' ? '' : e, bad: '', seal: ed2.seal, ppe: $('sppe').checked, ppeOk: $('sppeok').checked, imo: $('simo').checked, rem: $('srem').value.trim(), chk: Date.now() };
-            if (!v.loc) return toast('Enter location');
+            const e = parseExp($('se').value); if (e === null || e === '' || e === '-') return toast('Enter the expiry date from the bottle');
+            const ppe = $('sppe').checked;
+            const v = { loc: $('sl').value.trim(), q: +$('sq').value || 0, e, bad: '', seal: ed2.seal, ppe, ppeItems: ppe ? ed2.ppeItems : {}, imo: ed2.imo, rem: $('srem').value.trim(), chk: Date.now(), last: isoOf(today()) };
+            if (!v.loc) return toast('Enter location (Station details)');
             let s = S.eye.find(x => x.id === id);
             if (s) Object.assign(s, v); else S.eye.push(Object.assign({ id: uid() }, v));
             S.inspDone = Date.now(); save(); closeModal(); toast('Checked ✓'); renderKeep();
           }
           function exportEye() {
-            const rows = [{ s: 1, cells: [null, 'Eye Wash Stations', null, null, 'Inspection Date: ' + new Date(S.inspDone || S.insp).toLocaleDateString('en-GB')] },
+            const rows = [{ s: 10, m: 1, cells: [null, 'Eye Wash Stations                                    Inspection Date: ' + lastDate(S.eye)] },
               { s: 1, cells: [null, 'aa', 'Location', 'Quantity', 'Expire Date', 'Seal Condition¹', 'Protective Equipment Condition', 'Remarks'] }];
-            S.eye.forEach((s, k) => rows.push({ s: s.bad || s.seal !== 'GOOD' || expCls(s.e) === 'x' ? 5 : expCls(s.e) === 'w' ? 7 : 3, cells: [null, k + 1, s.loc + (s.ppe ? '²' : ''), s.q, s.e ? fmtD(s.e) : s.bad, s.seal, s.ppe ? (s.ppeOk ? 'AT LOCATION IN GOOD CONDITION' : 'MISSING / REPLACE') : null, (s.imo ? 'IMO Symbols in Place' : 'IMO Symbol MISSING') + (s.rem && s.rem !== 'IMO Symbols in Place' ? '; ' + s.rem.replace(/^IMO Symbols in Place;?\s*/, '') : '')] }));
+            S.eye.forEach((s, k) => rows.push({ s: s.bad || s.seal !== 'GOOD' || expCls(s.e) === 'x' ? 5 : expCls(s.e) === 'w' ? 7 : 3, cells: [null, k + 1, s.loc + (s.ppe ? '²' : ''), s.q, s.e ? fmtD(s.e) : s.bad, s.seal, s.ppe ? (ppeAll(s) ? 'AT LOCATION IN GOOD CONDITION' : 'MISSING: ' + ['apron', 'face', 'gloves'].filter(x => !(s.ppeItems || {})[x]).map(x => ({ apron: 'Apron', face: 'Face shield', gloves: 'Rubber gloves' })[x]).join(', ')) : null, (s.imo ? 'IMO Symbols in Place' : 'IMO Symbol MISSING') + (s.rem && s.rem !== 'IMO Symbols in Place' ? '; ' + s.rem.replace(/^IMO Symbols in Place;?\s*/, '') : '')] }));
             [['Notes:'], ['¹ If the seal is broken the eye wash bottle should be replaced with new sealed bottle.'], ['² On those areas the following protective Equipment should always be available:'], [null, '- Apron'], [null, '- Face Shield (not Goggles)'], [null, '- Rubber Gloves'], ['- All areas should be marked with the appropriate IMO Symbol.']]
-              .forEach(r => rows.push({ s: 0, cells: [null].concat(r) }));
-            rows.push({ s: 0, cells: [] }, { s: 0, cells: [null, null, 'Checked by: ____________________', null, null, 'Master: ____________________'] });
-            saveBytes(S.ship + '-Eye-Wash-Stations-' + stamp() + '.xlsx', xlsx([{ name: 'Eye Wash', widths: [3, 5, 34, 10, 14, 14, 34, 30], rows, nofilter: 1, freeze: 2 }]));
+              .forEach(r => rows.push({ s: 9, m: 1, cells: [null].concat(r) }));
+            rows.push({ s: 0, cells: [] }, { s: 9, cells: [null, null, 'Checked by: ____________________', null, null, 'Master: ____________________'] });
+            saveBytes(S.ship + '-Eye-Wash-Stations-' + stamp() + '.xlsx', xlsx([{ name: 'Eye Wash', widths: [3, 5, 34, 10, 14, 14, 34, 30], rows, nofilter: 1, freeze: 0 }]));
           }
+          function lastDate(list) { const l = list.map(x => x.last || '').filter(Boolean).sort().pop(); const d = dOf(l); return d ? d.toLocaleDateString('en-GB') : ''; }
+          function kitHint(iso) {
+            if (iso === null) return ['bad', 'Not a date'];
+            if (!iso || iso === '-') return ['bad', 'Enter the date from the kit'];
+            const n = days(iso);
+            if (n < 0) return ['bad', 'EXPIRED – replace the kit'];
+            if (n <= S.warn) return ['warn', n + ' days left – order a new kit'];
+            return ['good', fmtD(iso) + ' · ' + Math.round(n / 30.4) + ' months left'];
+          }
+          function slashD(iso) { const d = dOf(iso); return d ? String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear() : ''; }
           function kitEdit(id) {
-            const kt = id ? S.kits.find(x => x.id === id) : { id: '', loc: '', items: [] };
-            ed2 = { items: kt.items.map(i => Object.assign({}, i)) };
-            const rowsH = () => ed2.items.map((i, k) => '<div class="row" style="align-items:center;margin-top:6px"><input class="t" data-ki="' + k + '" data-kf="n" value="' + esc(i.n) + '" placeholder="Item" style="flex:3;font-size:15px"><input class="t" data-ki="' + k + '" data-kf="q" value="' + esc(i.q) + '" inputmode="numeric" style="flex:1;font-size:15px"><input class="t" data-ki="' + k + '" data-kf="e" value="' + esc(i.e ? fmtMY(i.e) : '') + '" placeholder="MM/YY" style="flex:1.4;font-size:15px"><button class="chip" data-m="kitrm" data-v="' + k + '">×</button></div>').join('');
-            modal('<h2>' + (id ? 'First aid kit' : 'New first aid kit') + '</h2><label class="f">Location</label><input class="t" id="kl" value="' + esc(kt.loc) + '" placeholder="e.g. Bridge, ECR, Lifeboat (P)">' +
-              '<label class="f">Contents: item · qty · expiry</label><div id="kitrows">' + rowsH() + '</div><button class="btn" data-m="kitrow" style="text-align:center">+ item</button>' +
-              '<button class="btn ok" data-m="kitsave" data-id="' + kt.id + '">✓ Checked – save</button>' + (id ? '<button class="btn del" data-m="kitdel" data-id="' + kt.id + '">Delete kit</button>' : ''));
-            kitEdit.rowsH = rowsH;
+            const kt = id ? S.kits.find(x => x.id === id) : { id: '', loc: '', req: 1, q: 1, e: '', rem: 'Satisfactory', last: '' };
+            const k = S.kits.indexOf(kt) + 1, hint = kitHint(kt.e || null);
+            const R0 = ['Satisfactory', 'Items used – refill', 'Seal broken', 'Missing'];
+            modal('<div class="big">FIRST AID KIT ' + (k || 'NEW') + '<small id="bigexp">' + esc(kt.loc || 'new kit') + (kt.e ? ' · EXP ' + fmtMY(kt.e) : '') + '</small></div>' +
+              '<div class="row"><div style="flex:1.5"><label class="f">Expiry date</label>' + dIn('ke', kt.e) + '<div class="hint ' + hint[0] + '" id="keh">' + esc(hint[1]) + '</div></div>' +
+              '<div><label class="f">On board</label><div class="stepper"><button data-m="kst" data-v="-1">−</button><input class="t" id="kq" inputmode="numeric" value="' + kt.q + '"><button data-m="kst" data-v="1">+</button></div></div></div>' +
+              '<label class="f">Remarks</label><div class="chips">' + R0.map(r => '<button class="chip pchip' + (kt.rem === r ? ' on' : '') + '" data-m="krem" data-v="' + esc(r) + '">' + esc(r) + '</button>').join('') + '</div>' +
+              '<input class="t" id="krem" value="' + esc(kt.rem) + '" style="margin-top:6px">' +
+              '<button class="btn ok" data-m="kitsave" data-id="' + kt.id + '" style="margin-top:14px">✓ Checked – matches</button>' +
+              (id && kt.chk >= S.inspK ? '<button class="btn" data-m="tick" data-k="kit" data-id="' + kt.id + '" style="text-align:center">Untick – not checked yet</button>' : '') +
+              (kt.last ? '<div class="muted" style="text-align:center">Last checked ' + esc(slashD(kt.last)) + '</div>' : '') +
+              '<details style="margin-top:6px"' + (id ? '' : ' open') + '><summary class="muted" style="padding:8px 0">Kit details (location, quantity to be carried)</summary>' +
+              '<label class="f">Location</label><input class="t" id="kl" value="' + esc(kt.loc) + '">' +
+              '<label class="f">Quantity to be carried</label><input class="t" id="kr" inputmode="numeric" value="' + kt.req + '">' +
+              (id ? '<button class="btn del" data-m="kitdel" data-id="' + kt.id + '">Delete kit</button>' : '') + '</details>');
           }
           function kitSave(id) {
-            const loc = $('kl').value.trim(); if (!loc) return toast('Enter location');
-            const items = [];
-            for (const i of ed2.items) { if (!i.n.trim()) continue; const e = parseExp(i.ex != null ? i.ex : i.e ? fmtMY(i.e) : ''); if (e === null) return toast('Wrong expiry: ' + i.n); items.push({ n: i.n.trim(), q: i.q, e: e === '-' ? '' : e }); }
+            const e = parseExp($('ke').value); if (e === null || e === '' || e === '-') return toast('Enter the expiry date from the kit');
+            const v = { loc: $('kl').value.trim(), req: +$('kr').value || 0, q: +$('kq').value || 0, e, rem: $('krem').value.trim() || 'Satisfactory', chk: Date.now(), last: isoOf(today()) };
+            if (!v.loc) return toast('Enter location (Kit details)');
             let kt = S.kits.find(x => x.id === id);
-            if (kt) Object.assign(kt, { loc, items, chk: Date.now() }); else S.kits.push({ id: uid(), loc, items, chk: Date.now() });
-            save(); closeModal(); toast('Saved ✓'); renderKeep();
+            if (kt) Object.assign(kt, v); else S.kits.push(Object.assign({ id: uid() }, v));
+            save(); closeModal(); toast('Checked ✓'); renderKeep();
           }
           function exportKits() {
-            const rows = [{ s: 1, cells: ['First Aid Kits', null, null, 'Inspection Date: ' + new Date(S.inspDone || S.insp).toLocaleDateString('en-GB')] }, { s: 1, cells: ['Kit / location', 'Item', 'Qty', 'Expiry'] }];
-            S.kits.forEach(kt => { rows.push({ s: 2, cells: [kt.loc, kt.chk >= S.insp ? 'checked' : 'not checked', null, null] }); kt.items.forEach(i => rows.push({ s: dOf(i.e) && days(i.e) < 0 ? 5 : dOf(i.e) && days(i.e) <= S.warn ? 7 : 3, cells: [null, i.n, i.q, i.e ? fmtD(i.e) : ''] })); });
-            saveBytes(S.ship + '-First-Aid-Kits-' + stamp() + '.xlsx', xlsx([{ name: 'First Aid Kits', widths: [26, 46, 8, 14], rows, nofilter: 1, freeze: 2 }]));
+            const rows = [{ s: 10, m: 1, cells: ['First aid kit'] }, { s: 1, cells: ['Location', 'Date checked', 'Quantity To Be Carried', 'Quantity On Board', 'Expire Date', 'Remarks'] }];
+            S.kits.forEach(kt => { const n = days(kt.e), bad = kt.q < kt.req || !/^satisf/i.test(kt.rem || ''); rows.push({ s: bad || (n !== null && n < 0) ? 5 : n !== null && n <= S.warn ? 7 : 3, cells: [kt.loc, slashD(kt.last), kt.req, kt.q, kt.e ? fmtD(kt.e) : '', kt.rem] }); });
+            rows.push({ s: 9, m: 1, cells: ['Remarks :- ' + (S.kitNote || '')] });
+            rows.push({ s: 0, cells: [] }, { s: 9, cells: ['Checked by: ____________________', null, null, 'Master: ____________________'] });
+            saveBytes(S.ship + '-First-aid-kits-' + stamp() + '.xlsx', xlsx([{ name: 'First aid kit', widths: [24, 14, 14, 14, 14, 22], rows, nofilter: 1, freeze: 0 }]));
           }
 
           /* ---------------- Expired -> incinerate ---------------- */
@@ -1214,12 +1296,12 @@ jobs:
           }
           function exportCert(c) {
             const when = fmtD(c.d).toUpperCase().replace(/-/g, '-'), verb = c.mode === 'shore' ? 'LANDED ASHORE FOR DISPOSAL' : 'INCINERATED/DESTROYED AS PER GMP';
-            const rows = [{ s: 6, cells: ['EXPIRED MEDICINES / NARCOTICS AND MEDICAL SUPPLY'] }, { s: 6, cells: ['REMOVAL CERTIFICATE'] }, { s: 0, cells: ['THIS IS TO PLACE ON RECORD THAT THE FOLLOWING EXPIRED MEDICINES'] },
-              { s: 0, cells: ['as listed below were ' + verb + ' ' + when + ' ' + (/^(AT|IN|ON)\b/i.test(c.pos || '') ? '' : 'AT ') + String(c.pos || '').toUpperCase()] }, { s: 0, cells: [null, 'Due to its expiration (medicines were separated from plastic packing prior incineration).'] }];
+            const rows = [{ s: 8, m: 1, cells: ['EXPIRED MEDICINES / NARCOTICS AND MEDICAL SUPPLY'] }, { s: 8, m: 1, cells: ['REMOVAL CERTIFICATE'] }, { s: 0, cells: [] }, { s: 9, m: 1, cells: ['THIS IS TO PLACE ON RECORD THAT THE FOLLOWING EXPIRED MEDICINES'] },
+              { s: 9, m: 1, cells: ['as listed below were ' + verb + ' ' + when + ' ' + (/^(AT|IN|ON)\b/i.test(c.pos || '') ? '' : 'AT ') + String(c.pos || '').toUpperCase()] }, { s: 9, m: 1, cells: [null, 'Due to its expiration (medicines were separated from plastic packing prior incineration).'] }, { s: 0, cells: [] }];
             const block = (title, arr) => { if (!arr.length) return; rows.push({ s: 1, cells: ['No.', title, 'Code', 'Quantity', 'Expiry'] }); arr.forEach((i, k) => rows.push({ s: 3, cells: [k + 1, i.n + (i.why ? ' – ' + i.why : ''), i.c || (i.why ? 'MANUAL' : 'EXTRA'), +i.q || i.q, i.e ? fmtD(i.e) : ''] })); rows.push({ s: 0, cells: [] }); };
             block('General Medicine', c.items.filter(i => !i.ctl)); block('Narcotics', c.items.filter(i => i.ctl));
-            rows.push({ s: 0, cells: [null, 'Medical Officer:  ' + c.mo, null, 'Sign: __________'] }, { s: 0, cells: [null, (c.eng || ''), null, 'Sign: __________'] }, { s: 0, cells: [null, 'Master: ' + c.master, null, 'Sign: __________'] });
-            saveBytes(S.ship + '-Removal-certificate-' + fmtD(c.d) + '.xlsx', xlsx([{ name: fmtD(c.d), widths: [6, 60, 14, 10, 14], rows, nofilter: 1, freeze: 0 }]));
+            rows.push({ s: 9, cells: [null, 'Medical Officer:  ' + c.mo, 'Sign: ____________'] }, { s: 0, cells: [] }, { s: 9, cells: [null, (c.eng || ''), 'Sign: ____________'] }, { s: 0, cells: [] }, { s: 9, cells: [null, 'Master: ' + c.master, 'Sign: ____________'] });
+            saveBytes(S.ship + '-Removal-certificate-' + fmtD(c.d) + '.xlsx', xlsx([{ name: fmtD(c.d), widths: [6, 58, 16, 10, 14], rows, nofilter: 1, freeze: 0 }]));
           }
 
           /* ---------------- Medical log ---------------- */
@@ -1290,9 +1372,9 @@ jobs:
           }
           function exportLogX() {
             const Q = qName(view.lq), list = S.mlog.filter(m => qOf(m.d) === view.lq).sort((a, b) => a.d.localeCompare(b.d));
-            const rows = [{ s: 6, cells: ['MEDICAL LOG', 'S.S./M.V. ' + S.ship.replace(/_/g, ' '), null, 'Quarter beginning ' + Q.from + ' ' + Q.y + ', ending ' + Q.to + ' ' + Q.y] }, { s: 1, cells: ['DATE', 'NAME', 'RATING', 'DESCRIPTION OF CASE', 'TREATMENT GIVEN'] }];
+            const rows = [{ s: 8, m: 1, cells: ['MEDICAL LOG'] }, { s: 10, m: 1, cells: ['S.S./M.V. ' + S.ship.replace(/_/g, ' ') + '        Quarter beginning ' + Q.from + ' ' + Q.y + '        Ending ' + Q.to + ' ' + Q.y] }, { s: 1, cells: ['DATE', 'NAME', 'RATING', 'DESCRIPTION OF CASE', 'TREATMENT GIVEN'] }];
             logRows(list).forEach(r => rows.push({ s: 3, cells: r }));
-            saveBytes(S.ship + '-Medical-log-' + Q.txt.replace(/[^\w]+/g, '-') + '.xlsx', xlsx([{ name: 'Medical log', widths: [10, 26, 8, 60, 50], rows, nofilter: 1, freeze: 2 }]));
+            saveBytes(S.ship + '-Medical-log-' + Q.txt.replace(/[^\w]+/g, '-') + '.xlsx', xlsx([{ name: 'Medical log', widths: [10, 26, 8, 60, 50], rows, nofilter: 1, freeze: 3 }]));
           }
           function exportLogDoc() {
             const Q = qName(view.lq), list = S.mlog.filter(m => qOf(m.d) === view.lq).sort((a, b) => a.d.localeCompare(b.d));
@@ -1346,22 +1428,40 @@ jobs:
             if (m === 'eyeadd') return eyeEdit('');
             if (m === 'sst') { const i = $('sq'); i.value = Math.max(0, (+i.value || 0) + +d.v); return; }
             if (m === 'seal') { ed2.seal = d.v; document.querySelectorAll('[data-m="seal"]').forEach(x => x.classList.toggle('on', x.dataset.v === d.v)); return; }
+            if (m === 'ppe') { const k = d.v; if (k === 'imo') ed2.imo = !ed2.imo; else ed2.ppeItems[k] = !ed2.ppeItems[k]; const on = k === 'imo' ? ed2.imo : ed2.ppeItems[k]; t.classList.toggle('on', on); t.textContent = (on ? '☑ ' : '☐ ') + t.textContent.slice(2); return; }
             if (m === 'eyesave') return eyeSave(id);
             if (m === 'eyedel') { if (!confirmTwice('ed' + id, 'Tap again to delete the station')) return; S.eye = S.eye.filter(x => x.id !== id); save(); closeModal(); return renderKeep(); }
             if (m === 'eyeall') {
-              const rest = S.eye.filter(s => s.chk < S.insp), bad = rest.filter(s => s.bad || !s.e);
-              if (!confirmTwice('ea', 'Tap again: mark ' + (rest.length - bad.length) + ' stations checked' + (bad.length ? ' (' + bad.length + ' with wrong date left)' : ''))) return;
-              rest.filter(s => !(s.bad || !s.e)).forEach(s => { s.chk = Date.now(); }); S.inspDone = Date.now(); save(); toast('Checked ✓'); return renderKeep();
+              const rest = S.eye.filter(s => s.chk < S.insp), bad = rest.filter(s => s.bad || !s.e || s.seal !== 'GOOD');
+              if (!confirmTwice('ea', 'Tap again: mark ' + (rest.length - bad.length) + ' stations checked' + (bad.length ? ' (' + bad.length + ' with wrong date / broken seal left)' : ''))) return;
+              rest.filter(s => !(s.bad || !s.e || s.seal !== 'GOOD')).forEach(s => { s.prevLast = s.last || ''; s.chk = Date.now(); s.last = isoOf(today()); }); S.inspDone = Date.now(); save(); toast('Checked ✓'); return renderKeep();
             }
             if (m === 'eyex') return exportEye();
             if (m === 'kited') return kitEdit(id);
             if (m === 'kitadd') return kitEdit('');
-            if (m === 'kitrow') { ed2.items.push({ n: '', q: 1, e: '' }); $('kitrows').innerHTML = kitEdit.rowsH(); return; }
-            if (m === 'kitrm') { ed2.items.splice(+d.v, 1); $('kitrows').innerHTML = kitEdit.rowsH(); return; }
+            if (m === 'kst') { const i = $('kq'); i.value = Math.max(0, (+i.value || 0) + +d.v); return; }
+            if (m === 'krem') { $('krem').value = d.v; document.querySelectorAll('[data-m="krem"]').forEach(x => x.classList.toggle('on', x.dataset.v === d.v)); return; }
+            if (m === 'ckfk') { view.ckfk = d.v; return renderKeep(); }
+            if (m === 'kitnote') { e.preventDefault(); const v = prompt('Remarks under the first aid kit table', S.kitNote || ''); if (v != null) { S.kitNote = v.trim(); save(); renderKeep(); } return; }
+            if (m === 'kitall') {
+              const rest = S.kits.filter(x => x.chk < S.inspK && x.e && x.q >= x.req);
+              if (!confirmTwice('ka', 'Tap again: mark ' + rest.length + ' kits checked – Satisfactory')) return;
+              rest.forEach(x => { x.prevLast = x.last || ''; x.chk = Date.now(); x.last = isoOf(today()); x.rem = 'Satisfactory'; }); save(); toast('Checked ✓'); return renderKeep();
+            }
+            if (m === 'tick') {
+              const list = d.k === 'kit' ? S.kits : S.eye, I = d.k === 'kit' ? S.inspK : S.insp, x = list.find(y => y.id === id); if (!x) return;
+              if (x.chk >= I) { x.chk = 0; if (x.prevLast !== undefined) { x.last = x.prevLast; delete x.prevLast; } toast('Unticked'); }
+              else {
+                if (d.k === 'eye' && (x.bad || !x.e)) return eyeEdit(id);
+                if (d.k === 'kit' && !x.e) return kitEdit(id);
+                x.prevLast = x.last || ''; x.chk = Date.now(); x.last = isoOf(today()); toast('Checked ✓');
+              }
+              save(); if ($('ov').classList.contains('show')) closeModal(); return renderKeep();
+            }
             if (m === 'kitsave') return kitSave(id);
             if (m === 'kitdel') { if (!confirmTwice('kd' + id, 'Tap again to delete the kit')) return; S.kits = S.kits.filter(x => x.id !== id); save(); closeModal(); return renderKeep(); }
             if (m === 'kitx') return exportKits();
-            if (m === 'newinsp') { if (!confirmTwice('ni', 'Tap again to start a new inspection')) return; S.insp = Date.now(); save(); toast('New inspection started'); return renderKeep(); }
+            if (m === 'newinsp') { if (!confirmTwice('ni', 'Tap again to start a new inspection')) return; if (view.ck === 'kits') S.inspK = Date.now(); else S.insp = Date.now(); save(); toast('New inspection started'); return renderKeep(); }
             // incinerate
             if (m === 'incwin') { S.incForm.win = +d.v; view.incSel = null; save(); return renderKeep(); }
             if (m === 'incsel') { view.incSel[id] = t.checked ? 1 : 0; return renderKeep(); }
@@ -1393,7 +1493,11 @@ jobs:
               const q = t.value.trim(), el = $('alr'); if (!q) { el.innerHTML = ''; return; }
               const codes = new Set(search(q).slice(0, 20).map(i => i.c)), words = norm(q).split(' ').filter(Boolean);
               el.innerHTML = S.batches.filter(b => (codes.has(b.c) && !b.x) || textMatch(b.n, words)).slice(0, 10).map(b => '<button class="btn" data-m="alclink" data-id="' + b.id + '"><b>' + esc(b.x ? 'EXTRA' : b.c) + '</b> ' + esc(b.n) + '<small>qty ' + b.q + ' · exp ' + esc(fmtD(b.e)) + '</small></button>').join('');
-            } else if (id === 'ae' || id === 'se') {
+            } else if (id === 'ke') { const p = parseExp(t.value), hh = kitHint(p), h = $('keh'); h.className = 'hint ' + hh[0]; h.textContent = hh[1];
+            } else if (id === 'se') {
+              const p = parseExp(t.value), hh = eyeHint(p), el = $('seh'); el.className = 'hint ' + hh[0]; el.textContent = hh[1];
+              $('bigexp').textContent = ($('sl').value || '') + (p && p !== '-' ? ' · EXP ' + fmtMY(p) : '');
+            } else if (id === 'ae') {
               const p = parseExp(t.value), h = $(id + 'h'); if (h) { h.className = 'hint ' + (p === null ? 'bad' : 'good'); h.textContent = p === null ? 'Not a date' : p && p !== '-' ? fmtD(p) : ''; }
             } else if (id === 'lmq') logMedPick();
             else if (t.dataset.if) { S.incForm[t.dataset.if] = t.value; save(); }
@@ -1442,7 +1546,10 @@ jobs:
             return false;
           };
 
-          load(); if (!S.narc0) { seedNarc(); save(); } if (!S.v3) { seedV3(); save(); } render();
+          load(); if (!S.narc0) { seedNarc(); save(); } if (!S.v3) { seedV3(); save(); }
+          if (!S.kitsV2) { seedKits(); save(); }
+          (S.eye || []).forEach(s => { if (!s.ppeItems) { s.ppeItems = s.ppe && s.ppeOk !== false ? { apron: true, face: true, gloves: true } : {}; delete s.ppeOk; } });
+          render();
           if (!S.helpSeen) help();
           (function () {
             const b = myBuild();
